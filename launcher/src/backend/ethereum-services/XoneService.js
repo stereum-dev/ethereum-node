@@ -1,7 +1,7 @@
 import { NodeService } from "./NodeService";
 import { ServiceVolume } from "./ServiceVolume";
 
-// xOneRS (https://xone.sh) - experimental execution client, GPL-3.0-or-later licensed.
+// xOneRS is open source under AGPL-3.0-or-later; commercial licences available from xOneSH (hello@xone.sh). Source: https://github.com/xOneSH/xone-rs.
 // Ethereum networks are selected with --chain (mainnet, sepolia or hoodi).
 export class XoneService extends NodeService {
   static buildByUserInput(network, ports, dir) {
@@ -17,7 +17,7 @@ export class XoneService extends NodeService {
       service.id, // id
       1, // configVersion
       "xonesh/xone", // image
-      "0.2.9", // imageVersion
+      "0.2.9@sha256:39444ddd54806ee7976c4cfe4011e4c52e2bf2d1b4592f54a31a7dde7b860ae6", // imageVersion
       [
         `--chain=${network}`,
         `--datadir=${dataDir}`,
