@@ -3,7 +3,7 @@
 // proposer-config.json it generates; each validator client then takes its proposer settings from that file,
 // rendered the way Obol's charon-distributed-validator-node does it.
 
-import { builderConfiguration, builderUrl, ethToGwei } from "./builders";
+import { builderConfiguration, builderSupport, builderUrl, ethToGwei } from "./builders";
 
 // relative to Charon's data dir: next to the cluster lock
 export const PROPOSER_CONFIG_PATH = ".charon/vc-config/proposer-config.json";
@@ -109,7 +109,7 @@ const DVT_OWNED = {
   TekuValidatorService: [
     /^--validators-proposer-config=/,
     /^--validators-proposer-default-fee-recipient=/,
-    /^--Xbuilder-(urls|min-bid|boost-factor|max-execution-payment)=/,
+    /^--X?builder-(urls|min-bid|boost-factor|max-execution-payment)=/,
     /^--Xobol-dvt-integration-enabled(=.*)?$/,
   ],
   NimbusValidatorService: [
@@ -132,12 +132,15 @@ const FILES = {
 /**
  * What a validator client of a cluster gets from Charon's proposer config.
  * @param {Object} config - proposer-config.json as Charon writes it (with Stereum's builder section)
- * @param {Object} options - builderApi: Charon runs with --builder-api; version: the client's image version
+ * @param {Object} options - builderApi: Charon runs with --builder-api; version: the client's image version;
+ *   network and now (unix seconds): the cluster's builders only apply once the network's fork is scheduled, as for any other validator client
  * @returns {{ flags, owned, files: Array<{dir, name, content}>, lighthouseFile, keySettings }} keySettings: per key
  *   fee recipient and gas limit for clients that keep them per key (Lighthouse, Nimbus)
  */
-export function dvtConfiguration(service, config, { builderApi = true, version } = {}) {
-  const d = config.default_config;
+export function dvtConfiguration(service, config, { builderApi = true, version, network, now } = {}) {
+  const builders = builderSupport({ service, version, network, usesMevBoost: builderApi, now }).apply;
+  // without builders the client keeps only Charon's fee recipients, gas limits and builder API
+  const d = builders ? config.default_config : { ...config.default_config, builder: undefined };
   const settings = settingsFromProposerConfig(config);
   const flags = [];
   const files = [];
@@ -206,17 +209,18 @@ export function dvtConfiguration(service, config, { builderApi = true, version }
       files.push({ ...FILES[service], content: JSON.stringify(out) });
       flags.push(`--validators-proposer-config=${FILES[service].dir}/${FILES[service].name}`);
       // its builder settings are global, per-builder overrides don't apply
-      flags.push(...builderConfiguration(service, settings, version).flags, "--Xobol-dvt-integration-enabled=true");
+      if (builders) flags.push(...builderConfiguration(service, settings, version).flags);
+      flags.push("--Xobol-dvt-integration-enabled=true");
       break;
     }
     case "NimbusValidatorService":
       // a single builder: the first of Charon's
-      flags.push(...builderConfiguration(service, settings, version).flags);
+      if (builders) flags.push(...builderConfiguration(service, settings, version).flags);
       flags.push(`--suggested-fee-recipient=${d.fee_recipient}`, `--suggested-gas-limit=${d.gas_limit}`, "--distributed");
       break;
     case "LighthouseValidatorService":
       flags.push(`--suggested-fee-recipient=${d.fee_recipient}`, `--gas-limit=${d.gas_limit}`, "--distributed");
-      lighthouseFile = builderConfiguration(service, settings, version).file;
+      if (builders) lighthouseFile = builderConfiguration(service, settings, version).file;
       break;
   }
   return { flags, owned: DVT_OWNED[service] ?? [], files, lighthouseFile, keySettings };

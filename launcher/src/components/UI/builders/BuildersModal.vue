@@ -302,6 +302,7 @@ const preview = computed(() => {
       const rendered = dvtConfiguration(client.value.service, withBuilderSection(cluster.value.proposerConfig, editing.value), {
         builderApi: cluster.value.builderApi,
         version: client.value.version,
+        network: setup.value.network,
       });
       lines.push("", shortName(client.value.service), ...rendered.flags);
       for (const f of rendered.files) lines.push(`${f.dir}/${f.name}`);
