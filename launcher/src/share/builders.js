@@ -24,7 +24,7 @@ export const BUILDER_CLIENTS = {
     owned: [/^--builder\.(urls|minBid|boostFactor|maxExecutionPayment|selection)=/, /^--allowDangerousTrustedPayments$/],
   },
   PrysmValidatorService: { owned: [/^--builder-(urls|min-bid|boost-factor|max-execution-payment)=/] },
-  TekuValidatorService: { owned: [/^--Xbuilder-(urls|min-bid|boost-factor|max-execution-payment)=/] },
+  TekuValidatorService: { owned: [/^--X?builder-(urls|min-bid|boost-factor|max-execution-payment)=/] },
   NimbusValidatorService: {
     owned: [/^--payload-builder-url=/, /^--builder-(boost-factor|min-bid|max-execution-payment)=/],
   },
@@ -34,6 +34,14 @@ export const BUILDER_CLIENTS = {
 // the first Nimbus release with a minimum bid and a max trusted payment; older ones count every promised payment
 export const NIMBUS_BID_LIMITS = "26.10.1";
 const nimbusLimits = (version) => [0, 1].includes(compareVersions(version, NIMBUS_BID_LIMITS));
+
+// the first Teku release with --builder-* flags; it no longer takes the experimental --Xbuilder-* ones
+export const TEKU_BUILDER_FLAGS = "26.11.0";
+
+/** Teku's builder flag prefix: --builder- from 26.11.0 on, --Xbuilder- before (an unknown tag counts as before) */
+export function tekuBuilderPrefix(version) {
+  return [0, 1].includes(compareVersions(version, TEKU_BUILDER_FLAGS)) ? "builder-" : "Xbuilder-";
+}
 
 // the first Nimbus release that takes several builders, one --payload-builder-url each
 export const NIMBUS_MULTI_RELAY = "26.10.2";
@@ -166,7 +174,7 @@ const withAuth = (relay) => (relay.authData ? `${relay.url}#${relay.authData}` :
 
 /**
  * The flags a validator client gets for its builder settings (Lighthouse gets a file instead).
- * @param {string} version - the client's image version, decides about Nimbus' bid limits
+ * @param {string} version - the client's image version, decides about Nimbus' bid limits and Teku's flag names
  * @returns {{ flags: Array<string>, file: Object|null, notes: Array<string> }}
  */
 export function builderConfiguration(service, settings, version) {
@@ -197,13 +205,15 @@ export function builderConfiguration(service, settings, version) {
       if (maxPayment !== "0") flags.push(`--builder-max-execution-payment=${maxPayment}`);
       if (boost !== null) flags.push(`--builder-boost-factor=${boost}`);
       break;
-    case "TekuValidatorService":
-      if (relays.length) flags.push(`--Xbuilder-urls=${relays.map((r) => r.url).join(",")}`);
-      if (minBid !== "0") flags.push(`--Xbuilder-min-bid=${minBid}`);
-      if (maxPayment !== "0") flags.push(`--Xbuilder-max-execution-payment=${maxPayment}`);
-      if (boost !== null) flags.push(`--Xbuilder-boost-factor=${boost}`);
+    case "TekuValidatorService": {
+      const prefix = tekuBuilderPrefix(version);
+      if (relays.length) flags.push(`--${prefix}urls=${relays.map((r) => r.url).join(",")}`);
+      if (minBid !== "0") flags.push(`--${prefix}min-bid=${minBid}`);
+      if (maxPayment !== "0") flags.push(`--${prefix}max-execution-payment=${maxPayment}`);
+      if (boost !== null) flags.push(`--${prefix}boost-factor=${boost}`);
       if (relays.some((r) => r.authData)) notes.push("auth-ignored");
       break;
+    }
     case "NimbusValidatorService": {
       // from 26.10.2 on it asks every relay, before that it takes one (the picked one, else the first)
       const single = takesOneRelay(service, version);
@@ -305,7 +315,7 @@ const ethNumber = (eth) => (ethToGwei(eth) === null ? null : Number(ethToGwei(et
 
 /**
  * What a validator client does with one bid, as its beacon node decides after the fork.
- * @param {string} version - the client's image version, decides about Nimbus' bid limits
+ * @param {string} version - the client's image version, decides about Nimbus' bid limits and Teku's flag names
  * @param {Object} amounts - ETH as strings: local (the local block), paid (paid by the protocol), promised (paid inside the block)
  * @returns {{ winner: "builder"|"local", reason: string, counted: number, boost: number, needed: number|null }|null} null for invalid amounts
  */
