@@ -179,7 +179,7 @@ GLOAS_MIN_VERSIONS = {
     },
     "hoodi": {
         "LighthouseValidatorService": "8.4.0-rc.1",
-        "PrysmValidatorService": "7.3.3",
+        "PrysmValidatorService": "7.4.0",
         "TekuValidatorService": "26.11.1",
         "NimbusValidatorService": "26.11.2",
         "LodestarValidatorService": "2.0.0",
