@@ -1,5 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { useServices } from "@/store/services";
+import { addCommandEntry } from "@/share/serviceYaml";
+import { LodestarBeaconService } from "../../ethereum-services/LodestarBeaconService";
 
 // Lodestar's heap is set through NODE_OPTIONS in MB, and the option offers it in
 // whole GB. These cover the pattern's side of that conversion the way
@@ -69,4 +71,33 @@ test("a configuration without the flag does not match, so it has to be added", (
   expect(read(config("  NODE_OPTIONS: --trace-warnings"))).toEqual("");
   expect(read(config('  DRY_RUN: "false"'))).toEqual("");
   expect("service: LodestarValidatorService\nenv: {}\n".match(new RegExp(option.pattern[0]))).toBeNull();
+});
+
+test("the semi-space size Lodestar 2.0 needs on Node 26 survives a heap change", () => {
+  const yaml = config("  NODE_OPTIONS: --max-old-space-size=8192 --max-semi-space-size=64");
+
+  expect(read(yaml)).toEqual(8);
+  expect(write(yaml, 16)).toContain("NODE_OPTIONS: --max-old-space-size=16384 --max-semi-space-size=64\n");
+  expect(write(config('  NODE_OPTIONS: "--max-semi-space-size=64 --max-old-space-size=8192"'), 4)).toContain(
+    'NODE_OPTIONS: "--max-semi-space-size=64 --max-old-space-size=4096"\n'
+  );
+});
+
+test("a new Lodestar beacon node starts with 8 GB of heap and the semi-space size", () => {
+  const service = LodestarBeaconService.buildByUserInput("hoodi", [], "/opt/stereum");
+  const yaml = config(`  NODE_OPTIONS: ${service.env.NODE_OPTIONS}`);
+
+  expect(service.env.NODE_OPTIONS).toBe("--max-old-space-size=8192 --max-semi-space-size=64");
+  expect(read(yaml)).toEqual(8);
+  expect(service.command.some((c) => c.includes("max-semi-space-size"))).toBe(false);
+});
+
+test("the semi-space size is no command flag in expert mode", () => {
+  const lodestar = useServices().allServices.find((s) => s.service === "LodestarBeaconService");
+  const claimed = lodestar.expertOptions.flatMap((o) => o.commands ?? []);
+
+  expect(claimed.some((c) => "--max-semi-space-size=64".startsWith(c))).toBe(false);
+  expect(addCommandEntry(config("  NODE_OPTIONS: --max-old-space-size=8192 --max-semi-space-size=64"), "--enr.ip=1.2.3.4")).toContain(
+    "  - --enr.ip=1.2.3.4\n"
+  );
 });

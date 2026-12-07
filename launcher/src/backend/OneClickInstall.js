@@ -537,6 +537,8 @@ export class OneClickInstall {
               break;
             case "LodestarBeaconService":
               service.command = service.command.filter((c) => !c.includes("--checkpointSyncUrl"));
+              // from v2.0.0 history is pruned unless historical states are served
+              service.command.push("--serveHistoricalState");
               break;
             case "NimbusBeaconService":
               if (service.command.some((c) => c.includes("--trusted-node-url="))) {

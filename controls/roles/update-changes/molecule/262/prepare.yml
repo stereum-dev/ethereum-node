@@ -1,0 +1,213 @@
+---
+- name: Prepare
+  hosts: all
+  tasks:
+    - name: Make sure Stereum's config path exists
+      file:
+        path: "/etc/stereum/services"
+        state: directory
+        owner: "root"
+        group: "root"
+        mode: 0644
+      become: yes
+
+    - name: Create Lodestar config (archive, unquoted NODE_OPTIONS with a custom heap)
+      copy:
+        dest: "/etc/stereum/services/1a2b0262-0000-0000-0000-000000000001.yaml"
+        owner: "root"
+        group: "root"
+        mode: 0644
+        content: |
+          service: LodestarBeaconService
+          id: 1a2b0262-0000-0000-0000-000000000001
+          configVersion: 1
+          command:
+            - beacon
+            - --network=mainnet
+            - --dataDir=/opt/app/beacon
+            - --rest.port=9596
+            - --rest.namespace=*
+            - --rest.address=0.0.0.0
+            - --jwt-secret=/engine.jwt
+            - --execution.urls=http://stereum-fc63454f-c622-2f7e-c810-6c6adec3b6aa:8551
+            - --metrics=true
+            - --metrics.port=8008
+            - --metrics.address=0.0.0.0
+            - --builder
+            - --port=9000
+            - --quicPort=9001
+            - --nat=false
+            - --enr.tcp=9000
+            - --enr.udp=9000
+          entrypoint:
+            - node
+            - ./packages/cli/bin/lodestar
+          env:
+            NODE_OPTIONS: --max-old-space-size=16384
+          image: chainsafe/lodestar:v2.0.0
+          ports:
+            - 0.0.0.0:9000:9000/tcp
+            - 0.0.0.0:9000:9000/udp
+            - 0.0.0.0:9001:9001/udp
+            - 127.0.0.1:9596:9596/tcp
+          volumes:
+            - /opt/stereum/lodestar-1a2b0262-0000-0000-0000-000000000001/beacon:/opt/app/beacon
+            - /opt/stereum/geth-fc63454f-c622-2f7e-c810-6c6adec3b6aa/engine.jwt:/engine.jwt
+          user: "2000"
+          autoupdate: true
+          network: mainnet
+          dependencies:
+            executionClients:
+              - service: GethService
+                id: fc63454f-c622-2f7e-c810-6c6adec3b6aa
+            consensusClients: []
+            mevboost: []
+            otherServices: []
+      become: yes
+
+    - name: Create Lodestar config (checkpoint synced, quoted NODE_OPTIONS)
+      copy:
+        dest: "/etc/stereum/services/1a2b0262-0000-0000-0000-000000000002.yaml"
+        owner: "root"
+        group: "root"
+        mode: 0644
+        content: |
+          service: LodestarBeaconService
+          id: 1a2b0262-0000-0000-0000-000000000002
+          configVersion: 1
+          command:
+            - beacon
+            - --network=hoodi
+            - --dataDir=/opt/app/beacon
+            - --rest.port=9596
+            - --rest.namespace=*
+            - --rest.address=0.0.0.0
+            - --jwt-secret=/engine.jwt
+            - --execution.urls=http://stereum-fc63454f-c622-2f7e-c810-6c6adec3b6aa:8551
+            - --metrics=true
+            - --metrics.port=8008
+            - --metrics.address=0.0.0.0
+            - --builder
+            - --port=9000
+            - --quicPort=9001
+            - --nat=false
+            - --enr.tcp=9000
+            - --enr.udp=9000
+            - --checkpointSyncUrl=https://hoodi.beaconstate.ethstaker.cc
+          entrypoint:
+            - node
+            - ./packages/cli/bin/lodestar
+          env:
+            NODE_OPTIONS: "--max-old-space-size=8192"
+          image: chainsafe/lodestar:v2.0.0
+          ports:
+            - 0.0.0.0:9000:9000/tcp
+            - 0.0.0.0:9000:9000/udp
+            - 0.0.0.0:9001:9001/udp
+            - 127.0.0.1:9596:9596/tcp
+          volumes:
+            - /opt/stereum/lodestar-1a2b0262-0000-0000-0000-000000000002/beacon:/opt/app/beacon
+            - /opt/stereum/geth-fc63454f-c622-2f7e-c810-6c6adec3b6aa/engine.jwt:/engine.jwt
+          user: "2000"
+          autoupdate: true
+          network: hoodi
+          dependencies:
+            executionClients:
+              - service: GethService
+                id: fc63454f-c622-2f7e-c810-6c6adec3b6aa
+            consensusClients: []
+            mevboost: []
+            otherServices: []
+      become: yes
+
+    - name: Create Lodestar config (archive with pruneHistory, NODE_OPTIONS already complete)
+      copy:
+        dest: "/etc/stereum/services/1a2b0262-0000-0000-0000-000000000003.yaml"
+        owner: "root"
+        group: "root"
+        mode: 0644
+        content: |
+          service: LodestarBeaconService
+          id: 1a2b0262-0000-0000-0000-000000000003
+          configVersion: 1
+          command:
+            - beacon
+            - --network=hoodi
+            - --dataDir=/opt/app/beacon
+            - --rest.port=9596
+            - --rest.namespace=*
+            - --rest.address=0.0.0.0
+            - --jwt-secret=/engine.jwt
+            - --execution.urls=http://stereum-fc63454f-c622-2f7e-c810-6c6adec3b6aa:8551
+            - --metrics=true
+            - --metrics.port=8008
+            - --metrics.address=0.0.0.0
+            - --builder
+            - --port=9000
+            - --quicPort=9001
+            - --nat=false
+            - --enr.tcp=9000
+            - --enr.udp=9000
+            - --chain.pruneHistory=true
+          entrypoint:
+            - node
+            - ./packages/cli/bin/lodestar
+          env:
+            NODE_OPTIONS: '--max-semi-space-size=64 --max-old-space-size=4096'
+          image: chainsafe/lodestar:v2.0.0
+          ports:
+            - 0.0.0.0:9000:9000/tcp
+            - 0.0.0.0:9000:9000/udp
+            - 0.0.0.0:9001:9001/udp
+            - 127.0.0.1:9596:9596/tcp
+          volumes:
+            - /opt/stereum/lodestar-1a2b0262-0000-0000-0000-000000000003/beacon:/opt/app/beacon
+            - /opt/stereum/geth-fc63454f-c622-2f7e-c810-6c6adec3b6aa/engine.jwt:/engine.jwt
+          user: "2000"
+          autoupdate: true
+          network: hoodi
+          dependencies:
+            executionClients:
+              - service: GethService
+                id: fc63454f-c622-2f7e-c810-6c6adec3b6aa
+            consensusClients: []
+            mevboost: []
+            otherServices: []
+      become: yes
+
+    - name: Create Lodestar config (validator client, untouched)
+      copy:
+        dest: "/etc/stereum/services/1a2b0262-0000-0000-0000-000000000004.yaml"
+        owner: "root"
+        group: "root"
+        mode: 0644
+        content: |
+          service: LodestarValidatorService
+          id: 1a2b0262-0000-0000-0000-000000000004
+          configVersion: 1
+          command:
+            - validator
+            - --network=hoodi
+            - --dataDir=/opt/app/validator
+            - --beaconNodes=http://stereum-1a2b0262-0000-0000-0000-000000000002:9596
+          entrypoint:
+            - node
+            - ./packages/cli/bin/lodestar
+          env:
+            NODE_OPTIONS: --max-old-space-size=2048
+          image: chainsafe/lodestar:v2.0.0
+          ports: []
+          volumes:
+            - /opt/stereum/lodestar-1a2b0262-0000-0000-0000-000000000004/validator:/opt/app/validator
+          user: "2000"
+          autoupdate: true
+          network: hoodi
+          dependencies:
+            executionClients: []
+            consensusClients:
+              - service: LodestarBeaconService
+                id: 1a2b0262-0000-0000-0000-000000000002
+            mevboost: []
+            otherServices: []
+      become: yes
+# EOF

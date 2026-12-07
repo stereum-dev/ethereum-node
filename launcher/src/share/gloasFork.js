@@ -5,13 +5,13 @@ const SECONDS_PER_EPOCH = 32 * 12;
 // epoch null = not scheduled yet
 export const GLOAS_FORKS = {
   mainnet: { genesisTime: 1606824023, epoch: null },
-  // was epoch 132352 (26 Oct 2026), postponed on 22 Oct 2026 without a new date
-  hoodi: { genesisTime: 1742213400, epoch: null },
+  // 15 Dec 2026 19:12:24 UTC (eth-clients/hoodi#35), after the 26 Oct date was postponed
+  hoodi: { genesisTime: 1742213400, epoch: 143616 },
   sepolia: { genesisTime: 1655733600, epoch: 353024 },
 };
 
 // Minimum release per network that carries its fork epoch; null = no compatible release yet, unlisted = not checked.
-// Only used while the network's fork is scheduled: Hoodi's are from the postponed date and change with the new one.
+// Only used while the network's fork is scheduled.
 export const GLOAS_MIN_VERSIONS = {
   sepolia: {
     GethService: "1.17.7",
@@ -37,26 +37,27 @@ export const GLOAS_MIN_VERSIONS = {
     SSVNetworkService: "2.5.0",
   },
   hoodi: {
-    GethService: "1.17.9",
-    NethermindService: "2.2.0",
-    BesuService: "26.10.0",
-    ErigonService: "3.8.0",
-    RethService: "2.8.0",
-    EthrexService: "30.0.0-rc.1",
-    LighthouseBeaconService: "8.3.0",
-    LighthouseValidatorService: "8.3.0",
-    PrysmBeaconService: "7.3.0-rc.1",
-    PrysmValidatorService: "7.3.0-rc.1",
-    TekuBeaconService: "26.10.1",
-    TekuValidatorService: "26.10.1",
-    NimbusBeaconService: "26.10.1",
-    NimbusValidatorService: "26.10.1",
-    LodestarBeaconService: "1.50.0",
-    LodestarValidatorService: "1.50.0",
-    GrandineBeaconService: "3.0.0-rc.1",
-    Web3SignerService: "26.10.0-RC1",
-    CharonService: "2.0.0-rc2",
+    GethService: "1.17.11",
+    NethermindService: "2.3.0",
+    BesuService: "26.11.3",
+    ErigonService: "3.8.3",
+    RethService: "2.12.0",
+    EthrexService: "33.0.0",
+    LighthouseBeaconService: "8.4.0-rc.1",
+    LighthouseValidatorService: "8.4.0-rc.1",
+    PrysmBeaconService: "7.3.3",
+    PrysmValidatorService: "7.3.3",
+    TekuBeaconService: "26.11.1",
+    TekuValidatorService: "26.11.1",
+    NimbusBeaconService: "26.11.2",
+    NimbusValidatorService: "26.11.2",
+    LodestarBeaconService: "2.0.0",
+    LodestarValidatorService: "2.0.0",
+    GrandineBeaconService: "3.0.0-rc.5",
+    Web3SignerService: "26.12.0",
+    CharonService: "2.0.0-rc5",
     PlutoService: null,
+    // takes the fork schedule from its beacon nodes
     SSVNetworkService: "2.5.0",
   },
 };

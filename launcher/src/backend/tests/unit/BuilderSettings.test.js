@@ -1,9 +1,6 @@
 import YAML from "yaml";
 import { BuilderSettings } from "../../BuilderSettings";
-import { gloasForkTime, GLOAS_FORKS, GLOAS_MIN_VERSIONS } from "@/share/gloasFork";
-
-// as Hoodi's fork was scheduled before it was postponed (each test file has its own modules)
-GLOAS_FORKS.hoodi.epoch = 132352;
+import { gloasForkTime, GLOAS_MIN_VERSIONS } from "@/share/gloasFork";
 
 const SETUP = "setup-1";
 const service = (id, name, version, command, extra = {}) => ({
@@ -16,13 +13,13 @@ const service = (id, name, version, command, extra = {}) => ({
   ...extra,
 });
 
-function setup({ lodestarVersion = "v1.50.0", running = ["lodestar"], beaconMev = [] } = {}) {
+function setup({ lodestarVersion = "v2.0.0", running = ["lodestar"], beaconMev = [] } = {}) {
   const services = [
     { id: "bn", service: "LighthouseBeaconService", dependencies: { mevboost: beaconMev, consensusClients: [] } },
     service("lodestar", "LodestarValidatorService", lodestarVersion, ["--network=hoodi", "--builder"]),
-    service("teku", "TekuValidatorService", "26.10.0", ["--network=hoodi"]),
+    service("teku", "TekuValidatorService", "26.11.0", ["--network=hoodi"]),
     service("prysm", "PrysmValidatorService", "v7.2.1", ["--hoodi"]),
-    service("dvt", "LodestarValidatorService", "v1.50.0", ["--builder.selection=builderalways"], {
+    service("dvt", "LodestarValidatorService", "v2.0.0", ["--builder.selection=builderalways"], {
       dependencies: { consensusClients: [{ id: "charon" }], executionClients: [], mevboost: [], otherServices: [] },
     }),
     {
@@ -272,7 +269,7 @@ test("the ePBS check asks every builder once from the server and reports each an
 test("a cluster's builders go to Charon and its proposer config, and its validator client restarts to render them", async () => {
   const { bs, serviceManager, services, subtasks } = setup({ running: ["lodestar", "charon", "dvt"] });
   const charon = services.find((s) => s.id === "charon");
-  charon.imageVersion = "v2.0.0-rc2";
+  charon.imageVersion = "v2.0.0-rc5";
   const dvt = services.find((s) => s.id === "dvt");
   const configPath = "/opt/stereum/charon-charon/.charon/vc-config/proposer-config.json";
   const files = {
@@ -345,7 +342,7 @@ test("a cluster's builders go to Charon and its proposer config, and its validat
 
 test("a cluster's validator client waits until Charon 2.0 wrote its proposer config", async () => {
   const { bs, services } = setup();
-  services.find((s) => s.id === "charon").imageVersion = "v2.0.0-rc2";
+  services.find((s) => s.id === "charon").imageVersion = "v2.0.0-rc5";
   const [entry] = await bs.getBuilderSettings();
   expect(entry.clients.find((c) => c.id === "dvt").support.reason).toBe("dvt-pending");
   expect(entry.clusters[0]).toMatchObject({ support: { apply: true }, hasProposerConfig: false });
@@ -364,18 +361,18 @@ test("a validator client behind Charon on another server signs with a pasted cop
       dependencies: { mevboost: [], consensusClients: [] },
     },
     // behind an external beacon node
-    service("remote-vc", "LighthouseValidatorService", "v8.3.0", ["lighthouse", "vc"], {
+    service("remote-vc", "LighthouseValidatorService", "v8.4.0-rc.1", ["lighthouse", "vc"], {
       volumes: vcVolume("lighthouse-remote"),
       dependencies: { consensusClients: [{ id: "ext" }], executionClients: [], mevboost: [], otherServices: [] },
     }),
     // with Charon's URL in its command, as set up by hand
-    service("url-vc", "LodestarValidatorService", "v1.50.0", ["validator", "--beaconNodes=http://10.0.0.5:3600", "--distributed"], {
+    service("url-vc", "LodestarValidatorService", "v2.0.0", ["validator", "--beaconNodes=http://10.0.0.5:3600", "--distributed"], {
       volumes: vcVolume("lodestar-url"),
       dependencies: { consensusClients: [], executionClients: [], mevboost: [], otherServices: [] },
     }),
     // another external beacon node, which is no Charon
     { id: "ext2", service: "ExternalConsensusService", env: { link: "http://10.0.0.6:5052" }, volumes: [], dependencies: {} },
-    service("plain-vc", "TekuValidatorService", "26.10.1", ["--network=hoodi"], {
+    service("plain-vc", "TekuValidatorService", "26.11.1", ["--network=hoodi"], {
       dependencies: { consensusClients: [{ id: "ext2" }], executionClients: [], mevboost: [], otherServices: [] },
     })
   );
@@ -390,8 +387,8 @@ test("a validator client behind Charon on another server signs with a pasted cop
       return Promise.resolve({
         rc: 0,
         stdout: cmd.includes("10.0.0.5")
-          ? JSON.stringify({ data: { version: "obolnetwork/charon/v2.0.0-rc2-1a2b3c4/amd64-linux" } })
-          : JSON.stringify({ data: { version: "Teku/v26.10.1/linux-x86_64" } }),
+          ? JSON.stringify({ data: { version: "obolnetwork/charon/v2.0.0-rc5-1a2b3c4/amd64-linux" } })
+          : JSON.stringify({ data: { version: "Teku/v26.11.1/linux-x86_64" } }),
         stderr: "",
       });
     }
@@ -413,7 +410,7 @@ test("a validator client behind Charon on another server signs with a pasted cop
   const remote = entry.clusters.find((c) => c.remote);
   expect(remote).toMatchObject({
     id: "charon@http://10.0.0.5:3600",
-    version: "v2.0.0-rc2",
+    version: "v2.0.0-rc5",
     support: { apply: true },
     vcs: ["remote-vc", "url-vc"],
   });
@@ -468,7 +465,7 @@ test("a Charon without a validator client on its server shows as a client, to se
   const { bs, serviceManager, services, subtasks, multisetup } = setup({ running: ["charon"] });
   multisetup()[SETUP].services = ["charon"];
   const charon = services.find((s) => s.id === "charon");
-  charon.imageVersion = "v2.0.0-rc2";
+  charon.imageVersion = "v2.0.0-rc5";
   const configPath = "/opt/stereum/charon-charon/.charon/vc-config/proposer-config.json";
   const files = {
     [configPath]: JSON.stringify({

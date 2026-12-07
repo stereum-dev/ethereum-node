@@ -61,7 +61,7 @@ export class LodestarBeaconService extends NodeService {
         `--enr.udp=9000`,
       ], //command
       ["node", "./packages/cli/bin/lodestar"], //entrypoint
-      { NODE_OPTIONS: "--max-old-space-size=8192" }, //env
+      { NODE_OPTIONS: "--max-old-space-size=8192 --max-semi-space-size=64" }, //env
       ports, //ports
       volumes, //volumes
       null, //user
