@@ -1,0 +1,35 @@
+---
+- name: Read service file
+  slurp:
+    src: "{{ config_file.path }}"
+  register: service_configuration_raw
+
+- name: Parse service's configuration
+  set_fact:
+    service_configuration: "{{ service_configuration_raw['content'] | b64decode | from_yaml }}"
+    service_configuration_text: "{{ service_configuration_raw['content'] | b64decode }}"
+
+- name: Lodestar Changes
+  when: service_configuration.service == "LodestarBeaconService"
+  block:
+    # Lodestar v2.0.0 prunes history unless historical states are served; an archive node is one without checkpoint sync
+    - name: add --serveHistoricalState to archive nodes
+      lineinfile:
+        path: "{{ config_file.path }}"
+        insertafter: "--dataDir"
+        line: "{{ service_configuration_text | split('\n') | select('match', '^\\s*-\\s.*--dataDir') | first | split('-') | first }}- --serveHistoricalState"
+      when:
+        - service_configuration.command | select('search', '--checkpointSyncUrl') | length == 0
+        - service_configuration.command | select('search', '--serveHistoricalState') | length == 0
+        - service_configuration.command | select('search', '--chain.pruneHistory') | length == 0
+
+    # the image's own NODE_OPTIONS sets this for Node 26, ours replaces it; the heap size stays as set
+    - name: add --max-semi-space-size=64 to NODE_OPTIONS
+      replace:
+        path: "{{ config_file.path }}"
+        regexp: '^(\s*NODE_OPTIONS:[ \t]*)(["'']?)(.*?)\2[ \t]*$'
+        replace: '\g<1>\g<2>\g<3> --max-semi-space-size=64\g<2>'
+      when:
+        - service_configuration.env.NODE_OPTIONS is defined
+        - service_configuration.env.NODE_OPTIONS is string
+        - service_configuration.env.NODE_OPTIONS is not search('--max-semi-space-size')

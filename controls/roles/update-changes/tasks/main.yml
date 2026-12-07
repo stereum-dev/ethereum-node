@@ -25,4 +25,8 @@
 - name: Include 2.6.1 Update Scripts
   include_tasks: "2.6.1/updates-261.yaml"
   ignore_errors: true
+
+- name: Include 2.6.2 Update Scripts
+  include_tasks: "2.6.2/updates-262.yaml"
+  ignore_errors: true
 # EOF

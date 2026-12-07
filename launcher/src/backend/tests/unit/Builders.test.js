@@ -20,9 +20,6 @@ import {
 } from "@/share/builders";
 import { gloasForkTime, GLOAS_FORKS } from "@/share/gloasFork";
 
-// as Hoodi's fork was scheduled before it was postponed (each test file has its own modules)
-GLOAS_FORKS.hoodi.epoch = 132352;
-
 const TITAN = {
   name: "Titan",
   url: "https://0xaa58208899c6105603b74396734a6263cc7d947f444f396a90f7b7d3e65d102aec7e5e5291b27e08d02c50a050825c2f@hoodi.titanrelay.xyz",
@@ -179,28 +176,39 @@ test("Lighthouse's per-key settings survive a rewrite of its builder file", () =
 
 test("builder settings are only written to releases that follow the network's fork", () => {
   const before = HOODI_FORK - 86400;
-  expect(builderSupport({ service: "LodestarValidatorService", version: "v1.50.0", network: "hoodi", now: before })).toMatchObject({
+  expect(builderSupport({ service: "LodestarValidatorService", version: "v2.0.0", network: "hoodi", now: before })).toMatchObject({
     apply: true,
   });
-  expect(builderSupport({ service: "LodestarValidatorService", version: "v1.49.0", network: "hoodi", now: before })).toMatchObject({
+  expect(builderSupport({ service: "LodestarValidatorService", version: "v1.51.0", network: "hoodi", now: before })).toMatchObject({
     apply: false,
     reason: "update",
-    minimum: "1.50.0",
+    minimum: "2.0.0",
   });
-  expect(builderSupport({ service: "TekuValidatorService", version: "26.10.0", network: "hoodi", now: before })).toMatchObject({
+  expect(builderSupport({ service: "TekuValidatorService", version: "26.11.0", network: "hoodi", now: before })).toMatchObject({
     reason: "update",
-    minimum: "26.10.1",
+    minimum: "26.11.1",
   });
-  expect(builderSupport({ service: "PrysmValidatorService", version: "v7.2.1", network: "hoodi", now: before })).toMatchObject({
+  expect(builderSupport({ service: "PrysmValidatorService", version: "v7.3.2", network: "hoodi", now: before })).toMatchObject({
     reason: "update",
-    minimum: "7.3.0-rc.1",
+    minimum: "7.3.3",
   });
-  expect(builderSupport({ service: "LodestarValidatorService", version: "v1.50.0", network: "mainnet", now: before })).toMatchObject({
+  expect(builderSupport({ service: "LighthouseValidatorService", version: "v8.4.0-rc.1", network: "hoodi", now: before })).toMatchObject({
+    apply: true,
+  });
+  expect(builderSupport({ service: "LodestarValidatorService", version: "v2.0.0", network: "mainnet", now: before })).toMatchObject({
     reason: "not-scheduled",
   });
   expect(builderSupport({ service: "ValidatorEjectorService", version: "1", network: "hoodi", now: before })).toMatchObject({
     reason: "unsupported",
   });
+});
+
+test("Hoodi's fork is scheduled, so its builder settings wait only for a release that follows it", () => {
+  expect(GLOAS_FORKS.hoodi.epoch).toBe(143616);
+  const args = { service: "PrysmValidatorService", version: "v7.3.3", network: "hoodi" };
+  expect(builderSupport({ ...args, usesMevBoost: true, now: HOODI_FORK - 60 })).toMatchObject({ apply: true });
+  expect(builderSupport({ ...args, usesMevBoost: false, now: HOODI_FORK - 60 })).toMatchObject({ apply: false, reason: "after-fork" });
+  expect(builderSupport({ ...args, usesMevBoost: false, now: HOODI_FORK + 60 })).toMatchObject({ apply: true });
 });
 
 test("Prysm and Nimbus wait for the fork when their beacon node has no MEV-Boost", () => {

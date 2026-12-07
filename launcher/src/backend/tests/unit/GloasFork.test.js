@@ -1,17 +1,13 @@
 import { compareVersions, gloasForkTime, gloasReadiness, GLOAS_FORKS } from "@/share/gloasFork";
 
 const SEPOLIA_FORK = 1791294816; // 2026-10-06, epoch 353024
-const HOODI_FORK = 1793036568; // 2026-10-26 17:42:48 UTC, epoch 132352
+const HOODI_FORK = 1797361944; // 2026-12-15 19:12:24 UTC, epoch 143616
 
 const service = (service, network, imageVersion, name = service) => ({ service, name, config: { network, imageVersion } });
 
-// Hoodi's fork was postponed without a new date; the tests check it as it was scheduled
-const HOODI_EPOCH = GLOAS_FORKS.hoodi.epoch;
-beforeEach(() => (GLOAS_FORKS.hoodi.epoch = 132352));
-afterEach(() => (GLOAS_FORKS.hoodi.epoch = HOODI_EPOCH));
-
-test("hoodi's postponed fork is not scheduled", () => {
-  expect(HOODI_EPOCH).toBeNull();
+test("hoodi's fork is at epoch 143616, 15 Dec 2026 19:12:24 UTC", () => {
+  expect(GLOAS_FORKS.hoodi.epoch).toBe(143616);
+  expect(new Date(gloasForkTime("hoodi") * 1000).toISOString()).toBe("2026-12-15T19:12:24.000Z");
 });
 
 test("the fork time follows from genesis and epoch", () => {
@@ -99,21 +95,25 @@ test("a service without a compatible release is always listed", () => {
 test("on hoodi every client is checked against the first release that follows its fork", () => {
   const result = gloasReadiness(
     [
-      service("LodestarBeaconService", "hoodi", "v1.49.0", "Lodestar"),
-      service("LodestarValidatorService", "hoodi", "v1.50.0", "Lodestar VC"),
-      service("TekuBeaconService", "hoodi", "26.10.0", "Teku"),
-      service("NimbusBeaconService", "hoodi", "multiarch-v26.10.1", "Nimbus"),
-      service("PrysmBeaconService", "hoodi", "v7.2.1", "Prysm"),
-      service("BesuService", "hoodi", "26.9.0", "Besu"),
-      service("GethService", "hoodi", "v1.17.8", "Geth"),
-      service("RethService", "hoodi", "v2.7.0", "Reth"),
-      service("RethService", "hoodi", "v2.8.0", "Reth new"),
-      service("CharonService", "hoodi", "v1.11.1", "Obol Charon"),
-      service("CharonService", "hoodi", "v2.0.0-rc2", "Obol Charon new"),
-      service("CharonService", "hoodi", "v2.0.0-rc1", "Obol Charon rc1"),
+      service("NethermindService", "hoodi", "2.2.0", "Nethermind"),
+      service("NethermindService", "hoodi", "2.3.0", "Nethermind new"),
+      service("LodestarBeaconService", "hoodi", "v1.51.0", "Lodestar"),
+      service("LodestarBeaconService", "hoodi", "v2.0.0-rc.2", "Lodestar rc"),
+      service("LodestarValidatorService", "hoodi", "v2.0.0", "Lodestar VC"),
+      service("TekuBeaconService", "hoodi", "26.11.0", "Teku"),
+      service("NimbusBeaconService", "hoodi", "multiarch-v26.11.2", "Nimbus"),
+      service("PrysmBeaconService", "hoodi", "v7.3.2", "Prysm"),
+      service("LighthouseBeaconService", "hoodi", "v8.4.0-rc.1", "Lighthouse"),
+      service("BesuService", "hoodi", "26.11.2", "Besu"),
+      service("GethService", "hoodi", "v1.17.10", "Geth"),
+      service("RethService", "hoodi", "v2.11.0", "Reth"),
+      service("RethService", "hoodi", "v2.12.0", "Reth new"),
+      service("CharonService", "hoodi", "v2.0.0-rc2", "Obol Charon"),
+      service("CharonService", "hoodi", "v2.0.0-rc5", "Obol Charon new"),
       service("PlutoService", "hoodi", "v1.7.1", "Obol Pluto"),
-      service("EthrexService", "hoodi", "30.0.0-rc.2", "Ethrex"),
-      service("EthrexService", "hoodi", "29.0.1", "Ethrex old"),
+      service("EthrexService", "hoodi", "v33.0.0", "Ethrex"),
+      service("EthrexService", "hoodi", "v32.0.0", "Ethrex old"),
+      service("SSVNetworkService", "hoodi", "v2.5.0", "SSV"),
     ],
     HOODI_FORK - 86400
   );
@@ -124,16 +124,17 @@ test("on hoodi every client is checked against the first release that follows it
       forkTime: HOODI_FORK,
       forked: false,
       outdated: [
-        { name: "Lodestar", service: "LodestarBeaconService", version: "v1.49.0", minimum: "1.50.0" },
-        { name: "Teku", service: "TekuBeaconService", version: "26.10.0", minimum: "26.10.1" },
-        { name: "Prysm", service: "PrysmBeaconService", version: "v7.2.1", minimum: "7.3.0-rc.1" },
-        { name: "Besu", service: "BesuService", version: "26.9.0", minimum: "26.10.0" },
-        { name: "Geth", service: "GethService", version: "v1.17.8", minimum: "1.17.9" },
-        { name: "Reth", service: "RethService", version: "v2.7.0", minimum: "2.8.0" },
-        { name: "Obol Charon", service: "CharonService", version: "v1.11.1", minimum: "2.0.0-rc2" },
-        { name: "Obol Charon rc1", service: "CharonService", version: "v2.0.0-rc1", minimum: "2.0.0-rc2" },
+        { name: "Nethermind", service: "NethermindService", version: "2.2.0", minimum: "2.3.0" },
+        { name: "Lodestar", service: "LodestarBeaconService", version: "v1.51.0", minimum: "2.0.0" },
+        { name: "Lodestar rc", service: "LodestarBeaconService", version: "v2.0.0-rc.2", minimum: "2.0.0" },
+        { name: "Teku", service: "TekuBeaconService", version: "26.11.0", minimum: "26.11.1" },
+        { name: "Prysm", service: "PrysmBeaconService", version: "v7.3.2", minimum: "7.3.3" },
+        { name: "Besu", service: "BesuService", version: "26.11.2", minimum: "26.11.3" },
+        { name: "Geth", service: "GethService", version: "v1.17.10", minimum: "1.17.11" },
+        { name: "Reth", service: "RethService", version: "v2.11.0", minimum: "2.12.0" },
+        { name: "Obol Charon", service: "CharonService", version: "v2.0.0-rc2", minimum: "2.0.0-rc5" },
         { name: "Obol Pluto", service: "PlutoService", version: "v1.7.1", minimum: null },
-        { name: "Ethrex old", service: "EthrexService", version: "29.0.1", minimum: "30.0.0-rc.1" },
+        { name: "Ethrex old", service: "EthrexService", version: "v32.0.0", minimum: "33.0.0" },
       ],
     },
   ]);
