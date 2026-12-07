@@ -44,4 +44,26 @@
     mode: 0644
   when: service_is_autoupdatable and new_service_docker_image_tag != service_docker_image_tag
   become: yes
+
+# Teku 26.11.0 replaced the experimental --Xbuilder-* flags with --builder-* and refuses to start with the old ones
+- name: Configuration after the image update
+  set_fact:
+    updated_service_configuration: "{{ new_service_configuration if (service_is_autoupdatable and new_service_docker_image_tag != service_docker_image_tag) else service_configuration }}"
+
+- name: Check whether Teku needs its builder flags renamed
+  set_fact:
+    teku_builder_rename: "{{ updated_service_configuration.service == 'TekuValidatorService'
+      and '--Xbuilder-' in (updated_service_configuration.command | default('') | string)
+      and (updated_service_configuration.image.split(':') | last) is match('^\\d+\\.\\d+\\.\\d+$')
+      and (updated_service_configuration.image.split(':') | last) is version('26.11.0', '>=') }}"
+
+- name: Rename Teku's builder flags
+  copy:
+    content: "{{ updated_service_configuration | combine({'command': (updated_service_configuration.command | regex_replace('--Xbuilder-', '--builder-')) if updated_service_configuration.command is string else (updated_service_configuration.command | map('regex_replace', '^--Xbuilder-', '--builder-') | list)}) | to_nice_yaml }}"
+    dest: "/etc/stereum/services/{{ item }}.yaml"
+    owner: "root"
+    group: "root"
+    mode: 0644
+  when: teku_builder_rename | bool
+  become: yes
 # EOF

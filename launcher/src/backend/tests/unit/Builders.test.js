@@ -77,6 +77,23 @@ test("validation names every bad value", () => {
   expect(problems).toHaveLength(5);
 });
 
+test("Teku 26.11.0 and newer gets --builder-* flags, older Teku the experimental --Xbuilder-* ones", () => {
+  const s = settings({ minBid: "0.01", maxExecutionPayment: "1", boostFactor: "90" });
+  const names = (version) => builderConfiguration("TekuValidatorService", s, version).flags.map((f) => f.split("=")[0]);
+  expect(names("26.10.3")).toEqual([
+    "--Xbuilder-urls",
+    "--Xbuilder-min-bid",
+    "--Xbuilder-max-execution-payment",
+    "--Xbuilder-boost-factor",
+  ]);
+  expect(names("26.11.0")).toEqual(["--builder-urls", "--builder-min-bid", "--builder-max-execution-payment", "--builder-boost-factor"]);
+  expect(names("26.12.1")[0]).toBe("--builder-urls");
+  expect(names("26.11.0-rc.1")[0]).toBe("--Xbuilder-urls");
+  expect(names("latest")[0]).toBe("--Xbuilder-urls");
+  // a save replaces the flags of either name
+  expect(applyBuilderFlags("TekuValidatorService", "--network=hoodi --builder-urls=https://old.example", [])).toBe("--network=hoodi");
+});
+
 test("each client gets the relays in its own syntax, without the relay key", () => {
   const s = settings();
   expect(builderConfiguration("LodestarValidatorService", s).flags).toEqual([

@@ -40,6 +40,7 @@
       obol_vc_config:
         service: "{{ stereum_service_configuration.service }}"
         image: "{{ stereum_service_configuration.image | default('') }}"
+        network: "{{ stereum_service_configuration.network | default('') }}"
         command: "{{ stereum_service_configuration.command | default([]) }}"
         volumes: "{{ stereum_service_configuration.volumes | default([]) }}"
         proposer_config_path: "{{ obol_proposer_config_path }}"

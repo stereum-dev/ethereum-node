@@ -17,6 +17,7 @@ import {
   remoteBuilderApi,
   beaconUrlsOf,
 } from "@/share/obolBuilders";
+import { GLOAS_FORKS, GLOAS_MIN_VERSIONS } from "@/share/gloasFork";
 
 const KEY = "0xb87f614580c8c94e9163afbc888815950c8430cc270cd541b8154a35728885a85563516d2d47fc63f562ac5f68a4ea8f";
 // as Charon writes it: the majority fee recipient as default, entries only for keys that differ
@@ -69,7 +70,7 @@ test("the builder section matches what Charon writes for the same flags, and rea
 test("each validator client of a cluster gets its proposer settings rendered as Obol's node setup does", () => {
   const config = withBuilderSection(charonConfig, cluster);
 
-  const lodestar = dvtConfiguration("LodestarValidatorService", config);
+  const lodestar = dvtConfiguration("LodestarValidatorService", config, { network: "sepolia" });
   expect(lodestar.flags).toEqual([
     "--proposerSettingsFile=/opt/app/validator/proposer-settings.yml",
     "--allowDangerousTrustedPayments",
@@ -90,7 +91,7 @@ test("each validator client of a cluster gets its proposer settings rendered as 
     },
   });
 
-  const prysm = dvtConfiguration("PrysmValidatorService", config, { builderApi: true });
+  const prysm = dvtConfiguration("PrysmValidatorService", config, { network: "sepolia", builderApi: true });
   expect(prysm.flags).toEqual(["--proposer-settings-file=/opt/app/data/db/proposer-settings.json", "--distributed"]);
   expect(JSON.parse(prysm.files[0].content).default_config.builder).toEqual({
     enabled: true,
@@ -98,18 +99,18 @@ test("each validator client of a cluster gets its proposer settings rendered as 
     ...config.default_config.builder,
   });
 
-  const teku = dvtConfiguration("TekuValidatorService", config);
+  const teku = dvtConfiguration("TekuValidatorService", config, { network: "sepolia" });
   expect(teku.flags).toContain("--validators-proposer-config=/opt/app/data/proposer-config.json");
   expect(teku.flags).toContain("--Xbuilder-urls=https://hoodi.titanrelay.xyz,https://relay-hoodi.ultrasound.money");
   expect(teku.flags).toContain("--Xobol-dvt-integration-enabled=true");
 
   // Nimbus takes the first builder only
-  const nimbus = dvtConfiguration("NimbusValidatorService", config, { version: "multiarch-v26.10.1" });
+  const nimbus = dvtConfiguration("NimbusValidatorService", config, { network: "sepolia", version: "multiarch-v26.10.1" });
   expect(nimbus.flags).toContain("--payload-builder-url=https://hoodi.titanrelay.xyz");
   expect(nimbus.flags).toContain("--suggested-gas-limit=200000000");
   expect(nimbus.keySettings).toEqual([{ pubkey: KEY, feeRecipient: "0x2222222222222222222222222222222222222222", gasLimit: "200000000" }]);
 
-  const lighthouse = dvtConfiguration("LighthouseValidatorService", config);
+  const lighthouse = dvtConfiguration("LighthouseValidatorService", config, { network: "sepolia" });
   expect(lighthouse.flags).toEqual([
     "--suggested-fee-recipient=0x1111111111111111111111111111111111111111",
     "--gas-limit=200000000",
@@ -118,7 +119,9 @@ test("each validator client of a cluster gets its proposer settings rendered as 
   expect(lighthouse.lighthouseFile).toMatchObject({ min_bid: 10000000, builder_boost_factor: 90 });
 
   // without builders only fee recipients and gas limits are set
-  expect(dvtConfiguration("TekuValidatorService", charonConfig).flags.some((f) => f.startsWith("--Xbuilder-urls="))).toBe(false);
+  expect(
+    dvtConfiguration("TekuValidatorService", charonConfig, { network: "sepolia" }).flags.some((f) => f.startsWith("--Xbuilder-urls="))
+  ).toBe(false);
 });
 
 test("Charon's default boost needs no flag, as the file holds 100 without it", () => {
@@ -155,6 +158,7 @@ describe("the start-time rendering on the server matches the dialog's preview", 
     fs.writeFileSync(configPath, JSON.stringify(config));
     const input = JSON.stringify({
       service,
+      network: "sepolia",
       image: "client:multiarch-v26.10.1",
       command: ["start"],
       volumes,
@@ -163,7 +167,7 @@ describe("the start-time rendering on the server matches the dialog's preview", 
     });
     const out = JSON.parse(execFileSync("python3", [script], { input }).toString());
 
-    const preview = dvtConfiguration(service, config, { builderApi: true, version: "multiarch-v26.10.1" });
+    const preview = dvtConfiguration(service, config, { network: "sepolia", builderApi: true, version: "multiarch-v26.10.1" });
     expect(out.command).toEqual(["start", ...(service === "NimbusValidatorService" ? ["--payload-builder"] : []), ...preview.flags]);
     for (const f of preview.files) expect(JSON.parse(fs.readFileSync(`${root}${f.dir}/${f.name}`, "utf8"))).toEqual(JSON.parse(f.content));
     if (preview.lighthouseFile) {
@@ -185,6 +189,118 @@ describe("the start-time rendering on the server matches the dialog's preview", 
     expect(again.changed).toBe(false);
     fs.rmSync(root, { recursive: true, force: true });
   });
+});
+
+test("Teku 26.11.0 gets --builder-* on start, the same as the dialog, and loses old --Xbuilder-* flags", () => {
+  const script = path.resolve(__dirname, "../../../../../controls/roles/manage-service/library/obol_vc_config.py");
+  const config = withBuilderSection(charonConfig, cluster);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "obol-"));
+  fs.mkdirSync(root + "/opt/app/data", { recursive: true });
+  const configPath = path.join(root, "proposer-config.json");
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  for (const version of ["26.10.3", "26.11.0"]) {
+    const input = JSON.stringify({
+      service: "TekuValidatorService",
+      network: "sepolia",
+      image: `consensys/teku:${version}`,
+      command: ["validator-client", "--Xbuilder-urls=https://old.example", "--Xbuilder-boost-factor=100"],
+      volumes: [`${root}/opt/app/data:/opt/app/data`],
+      proposer_config_path: configPath,
+      builder_api: true,
+    });
+    const out = JSON.parse(execFileSync("python3", [script], { input }).toString());
+    const preview = dvtConfiguration("TekuValidatorService", config, { network: "sepolia", builderApi: true, version });
+    expect(out.command).toEqual(["validator-client", ...preview.flags]);
+    expect(out.command.some((f) => f.startsWith(version === "26.11.0" ? "--Xbuilder-" : "--builder-"))).toBe(false);
+    expect(out.command).toContain("--Xobol-dvt-integration-enabled=true");
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("without a scheduled fork a cluster's validator clients get no builders, only Charon's proposer settings", () => {
+  const script = path.resolve(__dirname, "../../../../../controls/roles/manage-service/library/obol_vc_config.py");
+  const config = withBuilderSection(charonConfig, cluster);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "obol-"));
+  for (const d of ["/opt/app/data/db", "/opt/app/validator/validators"]) fs.mkdirSync(root + d, { recursive: true });
+  const configPath = path.join(root, "proposer-config.json");
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  const run = (service, command, volumes, network = "hoodi") =>
+    JSON.parse(
+      execFileSync("python3", [script], {
+        input: JSON.stringify({
+          service,
+          network,
+          image: "client:26.11.0",
+          command,
+          volumes,
+          proposer_config_path: configPath,
+          builder_api: true,
+        }),
+      }).toString()
+    ).command;
+
+  // a Teku that got relay flags before is left with none (Hoodi's fork is unscheduled)
+  const teku = run(
+    "TekuValidatorService",
+    ["validator-client", "--Xbuilder-urls=https://old.example", "--Xbuilder-boost-factor=100"],
+    [`${root}/opt/app/data:/opt/app/data`]
+  );
+  expect(teku.some((f) => /builder-/.test(f))).toBe(false);
+  expect(teku).toContain("--Xobol-dvt-integration-enabled=true");
+  expect(teku).toEqual([
+    "validator-client",
+    ...dvtConfiguration("TekuValidatorService", config, { network: "hoodi", version: "26.11.0" }).flags,
+  ]);
+  // an unknown network counts as unscheduled
+  expect(run("TekuValidatorService", [], [`${root}/opt/app/data:/opt/app/data`], "").some((f) => /builder-/.test(f))).toBe(false);
+
+  // Prysm keeps Charon's builder API, without the relays
+  run("PrysmValidatorService", [], [`${root}/opt/app/data/db:/opt/app/data/db`]);
+  expect(JSON.parse(fs.readFileSync(`${root}/opt/app/data/db/proposer-settings.json`, "utf8")).default_config.builder).toEqual({
+    enabled: true,
+    gas_limit: "200000000",
+  });
+  // Lodestar's file has no builders and it gets no trusted payments
+  const lodestar = run("LodestarValidatorService", [], [`${root}/opt/app/validator:/opt/app/validator`]);
+  expect(lodestar).not.toContain("--allowDangerousTrustedPayments");
+  expect(JSON.parse(fs.readFileSync(`${root}/opt/app/validator/proposer-settings.yml`, "utf8")).default_config.builder).toEqual({
+    gas_limit: "200000000",
+  });
+  // Lighthouse's builder file loses Stereum's builders
+  fs.writeFileSync(
+    `${root}/opt/app/validator/validators/builder_definitions.yml`,
+    "min_bid: 0\nbuilders:\n  - enabled: true\n    url: https://old.example\n"
+  );
+  run("LighthouseValidatorService", [], [`${root}/opt/app/validator:/opt/app/validator`]);
+  expect(fs.readFileSync(`${root}/opt/app/validator/validators/builder_definitions.yml`, "utf8")).toContain("builders: []");
+  expect(dvtConfiguration("LighthouseValidatorService", config, { network: "hoodi" }).lighthouseFile).toBeNull();
+  // Nimbus gets no builder URL
+  expect(run("NimbusValidatorService", [], []).some((f) => f.startsWith("--payload-builder"))).toBe(false);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("the start-time renderer knows the same fork schedule and validator client releases as the launcher", () => {
+  const library = path.resolve(__dirname, "../../../../../controls/roles/manage-service/library");
+  const tables = JSON.parse(
+    execFileSync("python3", ["-c", "import json, obol_vc_config as m; print(json.dumps([m.GLOAS_FORKS, m.GLOAS_MIN_VERSIONS]))"], {
+      cwd: library,
+    }).toString()
+  );
+  expect(tables[0]).toEqual(
+    Object.fromEntries(Object.entries(GLOAS_FORKS).map(([n, f]) => [n, { genesis_time: f.genesisTime, epoch: f.epoch }]))
+  );
+  const clients = [
+    "LighthouseValidatorService",
+    "PrysmValidatorService",
+    "TekuValidatorService",
+    "NimbusValidatorService",
+    "LodestarValidatorService",
+  ];
+  expect(tables[1]).toEqual(
+    Object.fromEntries(
+      Object.entries(GLOAS_MIN_VERSIONS).map(([n, v]) => [n, Object.fromEntries(clients.filter((c) => c in v).map((c) => [c, v[c]]))])
+    )
+  );
 });
 
 test("on start Lighthouse's definitions get the per-key settings in place, without touching the rest of the file", () => {
@@ -298,14 +414,24 @@ test("an older Nimbus behind Charon gets no minimum bid or max payment flags, wh
   const render = (image) =>
     JSON.parse(
       execFileSync("python3", [script], {
-        input: JSON.stringify({ service: "NimbusValidatorService", image, command: [], volumes: [], proposer_config_path: configPath }),
+        input: JSON.stringify({
+          service: "NimbusValidatorService",
+          network: "sepolia",
+          image,
+          command: [],
+          volumes: [],
+          proposer_config_path: configPath,
+        }),
       }).toString()
     ).command;
-  const old = render("statusim/nimbus-validator-client:multiarch-v26.9.0");
+  const old = render("statusim/nimbus-validator-client:multiarch-v26.10.0");
   expect(old).toContain("--payload-builder-url=https://hoodi.titanrelay.xyz");
   expect(old.some((f) => /^--builder-(min-bid|max-execution-payment)=/.test(f))).toBe(false);
   // the same as the dialog's preview for that version
-  const preview = dvtConfiguration("NimbusValidatorService", withBuilderSection(charonConfig, cluster), { version: "multiarch-v26.9.0" });
+  const preview = dvtConfiguration("NimbusValidatorService", withBuilderSection(charonConfig, cluster), {
+    network: "sepolia",
+    version: "multiarch-v26.10.0",
+  });
   expect(old).toEqual(["--payload-builder", ...preview.flags]);
   expect(render("statusim/nimbus-validator-client:multiarch-v26.10.1")).toContain("--builder-min-bid=10000000");
   fs.rmSync(root, { recursive: true, force: true });
@@ -322,6 +448,7 @@ test("Nimbus from 26.10.2 behind Charon gets all of Charon's builders, the same 
       execFileSync("python3", [script], {
         input: JSON.stringify({
           service: "NimbusValidatorService",
+          network: "sepolia",
           image: `statusim/nimbus-validator-client:${version}`,
           command: [],
           volumes: [],
@@ -330,7 +457,7 @@ test("Nimbus from 26.10.2 behind Charon gets all of Charon's builders, the same 
       }).toString()
     ).command;
   for (const version of ["multiarch-v26.10.2", "multiarch-v26.10.1"]) {
-    const preview = dvtConfiguration("NimbusValidatorService", config, { version });
+    const preview = dvtConfiguration("NimbusValidatorService", config, { network: "sepolia", version });
     expect(render(version)).toEqual(["--payload-builder", ...preview.flags]);
   }
   expect(render("multiarch-v26.10.2").filter((f) => f.startsWith("--payload-builder-url="))).toEqual([

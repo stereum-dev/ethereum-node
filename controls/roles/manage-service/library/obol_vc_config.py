@@ -5,13 +5,14 @@ Every validator client of an Obol cluster has to sign identical proposer and bui
 so they all take them from the file Charon writes. This does what the start scripts of Obol's
 charon-distributed-validator-node do, before Stereum starts the validator client.
 
-An Ansible module (WANT_JSON): takes {service, image, command, volumes, proposer_config_path, builder_api (optional)}
+An Ansible module (WANT_JSON): takes {service, image, network, command, volumes, proposer_config_path, builder_api (optional)}
 from the JSON file Ansible passes, or from stdin, and prints {changed, command, written}.
 """
 import json
 import os
 import re
 import sys
+import time
 
 # flags Stereum owns per client in a cluster, replaced on every start
 OWNED = {
@@ -32,7 +33,7 @@ OWNED = {
     "TekuValidatorService": [
         r"^--validators-proposer-config=",
         r"^--validators-proposer-default-fee-recipient=",
-        r"^--Xbuilder-(urls|min-bid|boost-factor|max-execution-payment)=",
+        r"^--X?builder-(urls|min-bid|boost-factor|max-execution-payment)=",
         r"^--Xobol-dvt-integration-enabled(=.*)?$",
     ],
     "NimbusValidatorService": [
@@ -143,7 +144,7 @@ def lighthouse_builders(builder, existing):
 
 
 def nimbus_from(image, release):
-    """Whether a Nimbus image is the release or newer; an unknown tag isn't, a pre-release comes before its release."""
+    """Whether a Nimbus (or Teku) image is the release or newer; an unknown tag isn't, a pre-release comes before its release."""
     match = re.search(r":(?:multiarch-)?v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?$", str(image or ""))
     if not match:
         return False
@@ -159,6 +160,90 @@ def nimbus_limits(image):
 def nimbus_multi_relay(image):
     """Whether a Nimbus image takes several builders, one --payload-builder-url each (26.10.2 on)."""
     return nimbus_from(image, (26, 10, 2))
+
+
+# The Gloas fork per network (epoch None = not scheduled) and the first validator client releases that carry it.
+# A copy of the launcher's GLOAS_FORKS and GLOAS_MIN_VERSIONS (launcher/src/share/gloasFork.js), a unit test keeps them equal.
+GLOAS_FORKS = {
+    "mainnet": {"genesis_time": 1606824023, "epoch": None},
+    "hoodi": {"genesis_time": 1742213400, "epoch": None},
+    "sepolia": {"genesis_time": 1655733600, "epoch": 353024},
+}
+GLOAS_MIN_VERSIONS = {
+    "sepolia": {
+        "LighthouseValidatorService": "8.3.0-rc.0",
+        "PrysmValidatorService": "7.2.1",
+        "TekuValidatorService": "26.9.1",
+        "NimbusValidatorService": "26.10.0",
+        "LodestarValidatorService": "1.49.0",
+    },
+    "hoodi": {
+        "LighthouseValidatorService": "8.3.0",
+        "PrysmValidatorService": "7.3.0-rc.1",
+        "TekuValidatorService": "26.10.1",
+        "NimbusValidatorService": "26.10.1",
+        "LodestarValidatorService": "1.50.0",
+    },
+}
+
+
+def parse_version(tag):
+    """Like the launcher's parseVersion: "multiarch-v26.10.0", "v8.3.0-rc.0" -> (parts, pre); None for tags like "latest"."""
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?", str(tag or ""))
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)), match.group(4)
+
+
+def compare_pre(a, b):
+    if a == b:
+        return 0
+    if a is None:
+        return 1
+    if b is None:
+        return -1
+    x, y = a.split("."), b.split(".")
+    for i in range(max(len(x), len(y))):
+        if i >= len(x):
+            return -1
+        if i >= len(y):
+            return 1
+        if x[i].isdigit() and y[i].isdigit():
+            if int(x[i]) != int(y[i]):
+                return -1 if int(x[i]) < int(y[i]) else 1
+        elif x[i] != y[i]:
+            return -1 if x[i] < y[i] else 1
+    return 0
+
+
+def compare_versions(a, b):
+    """-1, 0 or 1; None when either tag is not a version."""
+    x, y = parse_version(a), parse_version(b)
+    if not x or not y:
+        return None
+    if x[0] != y[0]:
+        return -1 if x[0] < y[0] else 1
+    return compare_pre(x[1], y[1])
+
+
+def builders_apply(service, image, network, builder_api, now=None):
+    """Like the launcher's builderSupport: the cluster's builders only reach the client once the network's fork is scheduled."""
+    fork = GLOAS_FORKS.get(network or "")
+    if not fork or fork["epoch"] is None:
+        return False
+    fork_time = fork["genesis_time"] + fork["epoch"] * 32 * 12
+    minimum = GLOAS_MIN_VERSIONS.get(network, {}).get(service)
+    if minimum is None or compare_versions(str(image or "").split(":")[-1], minimum) == -1:
+        return False
+    # before the fork Prysm's and Nimbus' builder settings also send registrations, which a beacon node without MEV-Boost refuses
+    if service in ("PrysmValidatorService", "NimbusValidatorService") and not builder_api and (now or time.time()) < fork_time:
+        return False
+    return True
+
+
+def teku_builder_prefix(image):
+    """Teku's builder flag prefix: --builder- from 26.11.0 on, which no longer takes the experimental --Xbuilder- ones."""
+    return "builder-" if nimbus_from(image, (26, 11, 0)) else "Xbuilder-"
 
 
 def builder_flags(prefix, builder, first_only=False, limits=True, multi=False):
@@ -182,11 +267,12 @@ def builder_flags(prefix, builder, first_only=False, limits=True, multi=False):
     return flags + [boost]
 
 
-def render(service, config, builder_api, volumes, written, image=""):
+def render(service, config, builder_api, volumes, written, image="", network="", now=None):
     """The flags a client gets; files are written on the way."""
     d = config["default_config"]
     entries = config.get("proposer_config") or {}
-    builder = d.get("builder")
+    # without builders the client keeps only Charon's fee recipients, gas limits and builder API
+    builder = d.get("builder") if builders_apply(service, image, network, builder_api, now) else None
     flags = []
 
     if service == "LodestarValidatorService":
@@ -244,7 +330,7 @@ def render(service, config, builder_api, volumes, written, image=""):
         write(host_path(volumes, FILES[service]), json.dumps(out, separators=(",", ":")), written)
         flags.append("--validators-proposer-config=%s" % FILES[service])
         # its builder settings are global, per-builder overrides don't apply
-        flags += builder_flags("Xbuilder-", builder)
+        flags += builder_flags(teku_builder_prefix(image), builder)
         flags.append("--Xobol-dvt-integration-enabled=true")
 
     elif service == "NimbusValidatorService":
@@ -293,7 +379,7 @@ def main():
     if builder_api is None:
         # a copy of a remote Charon's file says whether Charon serves the builder API, else its builders do
         builder_api = config["builder_api"] if isinstance(config.get("builder_api"), bool) else bool((config["default_config"].get("builder") or {}).get("builders"))
-    flags = render(service, config, builder_api, data.get("volumes") or [], written, data.get("image") or "")
+    flags = render(service, config, builder_api, data.get("volumes") or [], written, data.get("image") or "", data.get("network") or "", data.get("now"))
     owned = [re.compile(p) for p in OWNED.get(service, [])]
     kept = [c for c in command if not any(p.search(str(c)) for p in owned)]
     # Nimbus needs --payload-builder for its builder URL
