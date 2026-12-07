@@ -74,7 +74,8 @@ test("nethermind installationm", async () => {
     status = await nodeConnection.sshService.exec(`docker logs stereum-${executionClient.id}`);
     if (
       /Initialization Completed/.test(status.stdout) &&
-      /Peers/.test(status.stdout) &&
+      // without a consensus client 2.3.0+ only reports that it waits for one; older releases log "Peers"
+      /Peers|Waiting for Forkchoice message from Consensus Layer/.test(status.stdout) &&
       /http:\/\/0\.0\.0\.0:8545/.test(status.stdout) &&
       /http:\/\/0\.0\.0\.0:8546/.test(status.stdout) &&
       /http:\/\/0\.0\.0\.0:8551/.test(status.stdout)
@@ -102,7 +103,7 @@ test("nethermind installationm", async () => {
   }
 
   expect(status.stdout).toMatch(/Initialization Completed/);
-  expect(status.stdout).toMatch(/Peers/);
+  expect(status.stdout).toMatch(/Peers|Waiting for Forkchoice message from Consensus Layer/);
   expect(status.stdout).toMatch(/http:\/\/0\.0\.0\.0:8545/);
   expect(status.stdout).toMatch(/http:\/\/0\.0\.0\.0:8546/);
   expect(status.stdout).toMatch(/http:\/\/0\.0\.0\.0:8551/);
