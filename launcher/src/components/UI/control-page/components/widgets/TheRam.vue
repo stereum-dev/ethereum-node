@@ -37,8 +37,10 @@
         <span class="flex w-1/3 justify-center items-center text-gray-200 font-semibold h-full">MB</span>
       </div>
       <div class="valLbl h-1/3 w-full flex justify-start items-center text-2xs font-thin text-gray-200">
-        <span class="w-1/3 flex justify-center items-center">{{ $t("controlPage.used") }}</span
-        ><span class="w-1/3 flex justify-center items-center">{{ $t("controlPage.totalram") }}</span>
+        <span class="w-1/3 flex justify-center items-center">{{ $t("controlPage.used") }}</span><span
+          class="w-1/3 flex justify-center items-center"
+          >{{ $t("controlPage.totalram") }}</span
+        >
       </div>
     </div>
   </div>

@@ -205,9 +205,9 @@ test("builder settings are only written to releases that follow the network's fo
     reason: "update",
     minimum: "26.11.1",
   });
-  expect(builderSupport({ service: "PrysmValidatorService", version: "v7.3.2", network: "hoodi", now: before })).toMatchObject({
+  expect(builderSupport({ service: "PrysmValidatorService", version: "v7.3.3", network: "hoodi", now: before })).toMatchObject({
     reason: "update",
-    minimum: "7.3.3",
+    minimum: "7.4.0",
   });
   expect(builderSupport({ service: "LighthouseValidatorService", version: "v8.4.0-rc.1", network: "hoodi", now: before })).toMatchObject({
     apply: true,
@@ -222,7 +222,7 @@ test("builder settings are only written to releases that follow the network's fo
 
 test("Hoodi's fork is scheduled, so its builder settings wait only for a release that follows it", () => {
   expect(GLOAS_FORKS.hoodi.epoch).toBe(143616);
-  const args = { service: "PrysmValidatorService", version: "v7.3.3", network: "hoodi" };
+  const args = { service: "PrysmValidatorService", version: "v7.4.0", network: "hoodi" };
   expect(builderSupport({ ...args, usesMevBoost: true, now: HOODI_FORK - 60 })).toMatchObject({ apply: true });
   expect(builderSupport({ ...args, usesMevBoost: false, now: HOODI_FORK - 60 })).toMatchObject({ apply: false, reason: "after-fork" });
   expect(builderSupport({ ...args, usesMevBoost: false, now: HOODI_FORK + 60 })).toMatchObject({ apply: true });

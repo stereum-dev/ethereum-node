@@ -34,8 +34,7 @@
                 backgroundColor: getStableColor(item.service),
               }"
             >
-              <span>{{ item.title }}</span
-              ><span>{{ item.storageValue }}</span>
+              <span>{{ item.title }}</span><span>{{ item.storageValue }}</span>
             </div>
           </div>
         </div>
