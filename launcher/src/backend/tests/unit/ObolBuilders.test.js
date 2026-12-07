@@ -224,7 +224,7 @@ test("without a scheduled fork a cluster's validator clients get no builders, on
   for (const d of ["/opt/app/data/db", "/opt/app/validator/validators"]) fs.mkdirSync(root + d, { recursive: true });
   const configPath = path.join(root, "proposer-config.json");
   fs.writeFileSync(configPath, JSON.stringify(config));
-  const run = (service, command, volumes, network = "hoodi") =>
+  const run = (service, command, volumes, network = "mainnet") =>
     JSON.parse(
       execFileSync("python3", [script], {
         input: JSON.stringify({
@@ -239,7 +239,7 @@ test("without a scheduled fork a cluster's validator clients get no builders, on
       }).toString()
     ).command;
 
-  // a Teku that got relay flags before is left with none (Hoodi's fork is unscheduled)
+  // a Teku that got relay flags before is left with none (mainnet's fork is unscheduled)
   const teku = run(
     "TekuValidatorService",
     ["validator-client", "--Xbuilder-urls=https://old.example", "--Xbuilder-boost-factor=100"],
@@ -249,7 +249,7 @@ test("without a scheduled fork a cluster's validator clients get no builders, on
   expect(teku).toContain("--Xobol-dvt-integration-enabled=true");
   expect(teku).toEqual([
     "validator-client",
-    ...dvtConfiguration("TekuValidatorService", config, { network: "hoodi", version: "26.11.0" }).flags,
+    ...dvtConfiguration("TekuValidatorService", config, { network: "mainnet", version: "26.11.0" }).flags,
   ]);
   // an unknown network counts as unscheduled
   expect(run("TekuValidatorService", [], [`${root}/opt/app/data:/opt/app/data`], "").some((f) => /builder-/.test(f))).toBe(false);
@@ -273,7 +273,7 @@ test("without a scheduled fork a cluster's validator clients get no builders, on
   );
   run("LighthouseValidatorService", [], [`${root}/opt/app/validator:/opt/app/validator`]);
   expect(fs.readFileSync(`${root}/opt/app/validator/validators/builder_definitions.yml`, "utf8")).toContain("builders: []");
-  expect(dvtConfiguration("LighthouseValidatorService", config, { network: "hoodi" }).lighthouseFile).toBeNull();
+  expect(dvtConfiguration("LighthouseValidatorService", config, { network: "mainnet" }).lighthouseFile).toBeNull();
   // Nimbus gets no builder URL
   expect(run("NimbusValidatorService", [], []).some((f) => f.startsWith("--payload-builder"))).toBe(false);
   fs.rmSync(root, { recursive: true, force: true });

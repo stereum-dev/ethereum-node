@@ -166,7 +166,7 @@ def nimbus_multi_relay(image):
 # A copy of the launcher's GLOAS_FORKS and GLOAS_MIN_VERSIONS (launcher/src/share/gloasFork.js), a unit test keeps them equal.
 GLOAS_FORKS = {
     "mainnet": {"genesis_time": 1606824023, "epoch": None},
-    "hoodi": {"genesis_time": 1742213400, "epoch": None},
+    "hoodi": {"genesis_time": 1742213400, "epoch": 143616},
     "sepolia": {"genesis_time": 1655733600, "epoch": 353024},
 }
 GLOAS_MIN_VERSIONS = {
@@ -178,11 +178,11 @@ GLOAS_MIN_VERSIONS = {
         "LodestarValidatorService": "1.49.0",
     },
     "hoodi": {
-        "LighthouseValidatorService": "8.3.0",
-        "PrysmValidatorService": "7.3.0-rc.1",
-        "TekuValidatorService": "26.10.1",
-        "NimbusValidatorService": "26.10.1",
-        "LodestarValidatorService": "1.50.0",
+        "LighthouseValidatorService": "8.4.0-rc.1",
+        "PrysmValidatorService": "7.3.3",
+        "TekuValidatorService": "26.11.1",
+        "NimbusValidatorService": "26.11.2",
+        "LodestarValidatorService": "2.0.0",
     },
 }
 
