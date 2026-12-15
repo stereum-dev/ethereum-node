@@ -1136,6 +1136,9 @@
       "dvtPending": "Waiting for Charon's proposer config: start Charon 2.0 once, then save",
       "dvtRestart": "Restart to load Charon's current proposer config",
       "charonFlags": "{middleware}'s builder flags differ from its proposer config: save to match them",
+      "legacyConfig": "{middleware}'s proposer config is from before v2.0.0-rc4: save to have it written again",
+      "signed": "Builders agreed by the cluster (revision {revision}): change them with charon alpha proposer edit",
+      "seedFile": "Builders come from Charon's --proposer-config-seed-file",
       "notScheduled": "No Glamsterdam on {network} yet",
       "outOfSync": "Saved settings not on it yet: save again",
       "remotePending": "Paste the proposer config of Charon's server"

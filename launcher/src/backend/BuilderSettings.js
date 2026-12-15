@@ -25,6 +25,8 @@ import {
   charonBuilderFlags,
   applyCharonBuilderFlags,
   withBuilderSection,
+  clusterManagedBy,
+  isLegacyProposerConfig,
   settingsFromProposerConfig,
   clusterSettingsProblems,
   charonVersionOf,
@@ -197,12 +199,20 @@ export class BuilderSettings {
     return result?.stdout ?? "";
   }
 
+  // written next to it and moved over it, so Charon's file watcher never reloads a half-written file; keeps its owner
   async writeFile(path, content) {
     const dir = StringUtils.escapeStringForShell(path.replace(/\/[^/]+$/, ""));
+    const tmp = StringUtils.escapeStringForShell(`${path}.tmp`);
+    const target = StringUtils.escapeStringForShell(path);
     const write = await this.nodeConnection.sshService.exec(
-      `mkdir -p ${dir} && echo ${StringUtils.escapeStringForShell(content)} > ${StringUtils.escapeStringForShell(path)}`
+      `mkdir -p ${dir} && echo ${StringUtils.escapeStringForShell(content)} > ${tmp} && { [ ! -e ${target} ] || chown --reference=${target} ${tmp}; } && mv ${tmp} ${target}`
     );
     if (SSHService.checkExecError(write)) throw new Error(SSHService.extractExecError(write));
+  }
+
+  async removeFile(path) {
+    const remove = await this.nodeConnection.sshService.exec(`rm -f ${StringUtils.escapeStringForShell(path)}`);
+    if (SSHService.checkExecError(remove)) throw new Error(SSHService.extractExecError(remove));
   }
 
   // the proposer config a validator client renders: Charon's file, or for a Charon on another server its own copy
@@ -241,8 +251,11 @@ export class BuilderSettings {
     // what the file holds is the cluster's setting, also when it was changed outside the dialog
     const current = proposerConfig ? settingsFromProposerConfig(proposerConfig) : null;
     const flags = charonBuilderFlags(current ?? clientBuilderSettings(builders, service.id));
+    const managed = clusterManagedBy(service.command, proposerConfig);
+    // Charon v2.0.0-rc4 and later can't load it: a save removes it for Charon to write again
+    const legacy = support.apply && isLegacyProposerConfig(proposerConfig);
     const inSync =
-      support.apply && proposerConfig
+      support.apply && proposerConfig && !managed
         ? JSON.stringify(applyCharonBuilderFlags(service.command ?? [], flags)) === JSON.stringify(service.command ?? [])
         : null;
     return {
@@ -259,6 +272,9 @@ export class BuilderSettings {
       current,
       flags,
       inSync,
+      managed,
+      revision: Number(proposerConfig?.revision ?? 0),
+      legacy,
     };
   }
 
@@ -664,6 +680,20 @@ export class BuilderSettings {
     }
     const settings = clientBuilderSettings(setup.builders, service.id);
     try {
+      let proposerConfig = await this.readProposerConfig(service);
+      // agreed by the cluster or seeded from a file: its validator clients still render it
+      const managed = clusterManagedBy(service.command, proposerConfig);
+      if (managed) {
+        subtask(
+          `${name}: ${managed}`,
+          true,
+          managed === "signed"
+            ? `revision ${proposerConfig.revision} is signed by the cluster, change its builders with charon alpha proposer edit`
+            : "its builders come from --proposer-config-seed-file"
+        );
+        results.push({ id: service.id, cluster: true, applied: false, reason: managed });
+        return { middleware: service, support, proposerConfig };
+      }
       const flags = charonBuilderFlags(settings);
       const command = applyCharonBuilderFlags(service.command, flags);
       const flagsChanged = JSON.stringify(command) !== JSON.stringify(service.command);
@@ -672,8 +702,16 @@ export class BuilderSettings {
         await this.serviceManager.writeServiceConfigurationKeepingAutoupdate(service);
       }
       subtask(`${name}: ${flagsChanged ? "flags" : "flags unchanged"}`, true, flags.join("\n") || "no builder flags");
-      let proposerConfig = await this.readProposerConfig(service);
-      if (proposerConfig) {
+      const legacy = isLegacyProposerConfig(proposerConfig);
+      if (legacy) {
+        await this.removeFile(this.proposerConfigPath(service));
+        proposerConfig = null;
+        subtask(
+          `${name}: old proposer config`,
+          true,
+          "removed: written before v2.0.0-rc4, which later releases can't load. Charon writes it again from its flags on its next start, then save again for its validator clients"
+        );
+      } else if (proposerConfig) {
         const next = withBuilderSection(proposerConfig, settings);
         if (JSON.stringify(next) !== JSON.stringify(proposerConfig)) {
           await this.writeFile(this.proposerConfigPath(service), JSON.stringify(next));
@@ -683,13 +721,14 @@ export class BuilderSettings {
       } else {
         subtask(`${name}: no proposer config`, true, "Charon writes it on its next start, then save again for its validator clients");
       }
-      if (flagsChanged && running && restart) {
+      const changed = flagsChanged || legacy;
+      if (changed && running && restart) {
         await this.serviceManager.manageServiceState(service.id, "restarted");
-        subtask(`${name}: restarted`, true, "restarted to load the new builder flags");
-      } else if (flagsChanged && running) {
+        subtask(`${name}: restarted`, true, legacy ? "restarted to write its proposer config" : "restarted to load the new builder flags");
+      } else if (changed && running) {
         subtask(`${name}: not restarted`, true, "takes effect at its next restart");
       }
-      results.push({ id: service.id, cluster: true, applied: true, changed: flagsChanged });
+      results.push({ id: service.id, cluster: true, applied: true, changed });
       return { middleware: service, support, proposerConfig };
     } catch (err) {
       log.error(`Writing the builder settings of ${service.id} failed:`, err);

@@ -39,6 +39,12 @@ export function clientStatus(client, setup) {
   if (s.reason === "not-scheduled")
     return { label: t("builders.status.notScheduled", { network: setup.network }), text: "text-gray-400", dot: null };
   const cluster = client.clusterId ? setup.clusters?.find((c) => c.id === client.clusterId) : null;
+  if (cluster?.legacy)
+    return {
+      label: t("builders.status.legacyConfig", { middleware: shortName(cluster.service) }),
+      text: "text-amber-300",
+      dot: "bg-amber-400",
+    };
   // a cluster's validator client loads Charon's proposer config when it starts
   if (cluster?.inSync === false)
     return {
@@ -47,6 +53,9 @@ export function clientStatus(client, setup) {
       dot: "bg-amber-400",
     };
   if (cluster && client.inSync === false) return { label: t("builders.status.dvtRestart"), text: "text-amber-300", dot: "bg-amber-400" };
+  if (cluster?.managed === "signed")
+    return { label: t("builders.status.signed", { revision: cluster.revision }), text: "text-[#7fb3b3]", dot: null };
+  if (cluster?.managed === "seed-file") return { label: t("builders.status.seedFile"), text: "text-[#7fb3b3]", dot: null };
   const outOfSync = client.inSync === false && setup.saved;
   const set = client.running ? t("builders.status.applyRestart") : t("builders.status.apply");
   return {
