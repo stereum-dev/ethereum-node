@@ -34,7 +34,10 @@ export const GLOAS_MIN_VERSIONS = {
     Web3SignerService: "26.9.0",
     CharonService: null,
     PlutoService: null,
-    SSVNetworkService: "2.5.0",
+    // v2 nodes can't follow the fork's registrations and gossip
+    SSVNetworkService: "3.0.0-unstable.0",
+    // no release builds the registrations nodes take from the fork on
+    SSVDKGService: null,
   },
   hoodi: {
     GethService: "1.17.11",
@@ -57,8 +60,10 @@ export const GLOAS_MIN_VERSIONS = {
     Web3SignerService: "26.12.0",
     CharonService: "2.0.0-rc5",
     PlutoService: null,
-    // takes the fork schedule from its beacon nodes
-    SSVNetworkService: "2.5.0",
+    // switches registrations and gossip at the fork; unstable.1 also moves to the new Hoodi contract
+    SSVNetworkService: "3.0.0-unstable.1",
+    // no release builds the registrations nodes take from the fork on
+    SSVDKGService: null,
   },
 };
 
