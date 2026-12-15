@@ -89,10 +89,12 @@
 
       <!-- takes the space left: the relay list or the tab's content scrolls, not the dialog -->
       <!-- the relay list shrinks to the space left, down to one row (the dialog scrolls only below that); other tabs scroll themselves -->
-      <div
+      <!-- a cluster whose proposer config Stereum doesn't write shows its builders read-only; the calculator stays usable -->
+      <fieldset
         v-if="!cluster?.remote"
-        class="flex-1 flex flex-col"
-        :class="activeTab !== 'relays' ? 'min-h-0' : oneRelay ? 'min-h-[10.5rem]' : 'min-h-[7.5rem]'"
+        :disabled="readOnly"
+        class="flex-1 flex flex-col min-w-0"
+        :class="[activeTab !== 'relays' ? 'min-h-0' : oneRelay ? 'min-h-[10.5rem]' : 'min-h-[7.5rem]', { 'opacity-60': readOnly }]"
       >
         <BuilderRelays
           v-if="activeTab === 'relays'"
@@ -119,7 +121,7 @@
             }}</pre>
           </div>
         </div>
-      </div>
+      </fieldset>
     </template>
 
     <template #footer>
@@ -253,6 +255,7 @@ const sourceText = computed(() => {
 const client = computed(() => setup.value?.clients.find((c) => c.id === clientId.value));
 // a client behind an Obol cluster takes the cluster's builders: the tabs edit those
 const cluster = computed(() => (client.value?.clusterId ? setup.value.clusters?.find((c) => c.id === client.value.clusterId) : null));
+const readOnly = computed(() => !!cluster.value?.managed && activeTab.value !== "calc");
 const editId = computed(() => (cluster.value && draft.value?.clients[cluster.value.id] ? cluster.value.id : clientId.value));
 // the settings of the selected client (or its cluster), which the tabs edit
 const editing = computed({
@@ -345,9 +348,11 @@ const restarting = computed(() => {
   const changedClusters = (setup.value.clusters ?? []).filter(
     (c) =>
       c.support.apply &&
-      (c.remote
-        ? !!draft.value.proposerConfigs?.[c.id]
-        : c.inSync === false || JSON.stringify(charonBuilderFlags(draft.value.clients[c.id] ?? {})) !== JSON.stringify(c.flags))
+      !c.managed &&
+      (c.legacy ||
+        (c.remote
+          ? !!draft.value.proposerConfigs?.[c.id]
+          : c.inSync === false || JSON.stringify(charonBuilderFlags(draft.value.clients[c.id] ?? {})) !== JSON.stringify(c.flags)))
   );
   const clusterIds = new Set(changedClusters.map((c) => c.id));
   // a Charon shown as a client is in the clusters already
@@ -394,7 +399,7 @@ const openReminder = () => {
     if (missing.value.length)
       lines.push({ text: t("builders.migrationMissing", { relays: missing.value.join(", "), network: current.network }) });
   }
-  const clusterOutOfSync = new Set((current.clusters ?? []).filter((c) => c.inSync === false).map((c) => c.id));
+  const clusterOutOfSync = new Set((current.clusters ?? []).filter((c) => c.inSync === false || c.legacy).map((c) => c.id));
   const outOfSync = current.saved
     ? current.clients.filter((c) => c.support.apply && (c.inSync === false || clusterOutOfSync.has(c.clusterId)))
     : [];

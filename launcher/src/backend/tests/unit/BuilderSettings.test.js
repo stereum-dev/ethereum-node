@@ -274,7 +274,10 @@ test("a cluster's builders go to Charon and its proposer config, and its validat
   const configPath = "/opt/stereum/charon-charon/.charon/vc-config/proposer-config.json";
   const files = {
     [configPath]: JSON.stringify({
-      version: 1,
+      version: "v1.0.0",
+      lock_hash: "0xabcd",
+      revision: 0,
+      revision_hash: "0x1234",
       proposer_config: {},
       default_config: { fee_recipient: "0x1111111111111111111111111111111111111111", gas_limit: "200000000" },
     }),
@@ -288,7 +291,7 @@ test("a cluster's builders go to Charon and its proposer config, and its validat
       return Promise.resolve({ rc: 0, stdout: `${times.mtime}\ntrue ${new Date(times.started * 1000).toISOString()}\n`, stderr: "" });
     const read = cmd.match(/^cat "([^"]+)"/);
     if (read) return Promise.resolve({ rc: 0, stdout: files[read[1]] ?? "", stderr: "" });
-    const write = cmd.match(/echo "((?:[^"\\]|\\.)*)" > "([^"]+)"$/);
+    const write = cmd.match(/echo "((?:[^"\\]|\\.)*)" > "([^"]+)\.tmp" && /);
     if (write) {
       files[write[2]] = unescape(write[1]);
       times.mtime = 2000;
@@ -305,7 +308,14 @@ test("a cluster's builders go to Charon and its proposer config, and its validat
   const result = await bs.setBuilderSettings({ setupId: SETUP, builders: { clients: { ...builders.clients, charon: cluster } } });
 
   expect(result.code).toBe(0);
-  expect(charon.command).toEqual(["run", "--builder-api", "--builder-urls=https://hoodi.titanrelay.xyz", "--builder-min-bid=10000000"]);
+  expect(charon.command).toEqual([
+    "run",
+    "--builder-api",
+    "--proposer-config-builder-urls=https://hoodi.titanrelay.xyz",
+    "--proposer-config-builder-min-bid=10000000",
+  ]);
+  // the edit voids the revision hash, which Charon only checks when present
+  expect(JSON.parse(files[configPath]).revision_hash).toBeUndefined();
   expect(JSON.parse(files[configPath]).default_config.builder).toEqual({
     min_bid: "10000000",
     builder_boost_factor: "100",
@@ -346,6 +356,90 @@ test("a cluster's validator client waits until Charon 2.0 wrote its proposer con
   const [entry] = await bs.getBuilderSettings();
   expect(entry.clients.find((c) => c.id === "dvt").support.reason).toBe("dvt-pending");
   expect(entry.clusters[0]).toMatchObject({ support: { apply: true }, hasProposerConfig: false });
+});
+
+describe("a proposer config Stereum doesn't edit", () => {
+  const configPath = "/opt/stereum/charon-charon/.charon/vc-config/proposer-config.json";
+  const base = {
+    version: "v1.0.0",
+    lock_hash: "0xabcd",
+    revision: 0,
+    proposer_config: {},
+    default_config: { fee_recipient: "0x1111111111111111111111111111111111111111", gas_limit: "200000000" },
+  };
+  const cluster = {
+    relays: [{ name: "Titan", url: "https://hoodi.titanrelay.xyz" }],
+    minBid: "0",
+    maxExecutionPayment: "0",
+    boostFactor: null,
+  };
+
+  function charonSetup(config, command = ["run", "--builder-api"]) {
+    const env = setup({ running: ["lodestar", "charon", "dvt"] });
+    const charon = env.services.find((s) => s.id === "charon");
+    charon.imageVersion = "v2.0.0-rc6";
+    charon.command = command;
+    const files = { [configPath]: JSON.stringify(config) };
+    const commands = [];
+    env.serviceManager.nodeConnection.sshService.exec.mockImplementation((cmd) => {
+      commands.push(cmd);
+      const read = cmd.match(/^cat "([^"]+)"/);
+      if (read) return Promise.resolve({ rc: 0, stdout: files[read[1]] ?? "", stderr: "" });
+      const remove = cmd.match(/^rm -f "([^"]+)"$/);
+      if (remove) delete files[remove[1]];
+      return Promise.resolve({ rc: 0, stdout: "", stderr: "" });
+    });
+    return { ...env, charon, files, commands };
+  }
+
+  test("a signed revision keeps Charon's flags and file, and the dialog shows it read-only", async () => {
+    const signed = { ...base, revision: 3, revision_hash: "0x1234", signatures: [{ operator: 0, signature: "0x01" }] };
+    const { bs, charon, files, commands, subtasks, serviceManager } = charonSetup(signed);
+
+    const [entry] = await bs.getBuilderSettings();
+    expect(entry.clusters[0]).toMatchObject({ managed: "signed", revision: 3, inSync: null, legacy: false });
+
+    const result = await bs.setBuilderSettings({ setupId: SETUP, builders: { clients: { ...builders.clients, charon: cluster } } });
+    expect(result.code).toBe(0);
+    expect(charon.command).toEqual(["run", "--builder-api"]);
+    expect(JSON.parse(files[configPath])).toEqual(signed);
+    expect(commands.some((c) => c.includes(" mv "))).toBe(false);
+    expect(serviceManager.manageServiceState).not.toHaveBeenCalledWith("charon", "restarted");
+    expect(subtasks.find((s) => s.name === "Charon: signed").data).toContain("revision 3");
+    // its validator client still renders the signed file
+    expect(serviceManager.manageServiceState).toHaveBeenCalledWith("dvt", "restarted");
+  });
+
+  test("with a seed file Charon gets no builder flags", async () => {
+    const command = ["run", "--builder-api", "--proposer-config-seed-file=/opt/charon/seed.json"];
+    const { bs, charon, subtasks } = charonSetup(base, command);
+    const result = await bs.setBuilderSettings({ setupId: SETUP, builders: { clients: { ...builders.clients, charon: cluster } } });
+    expect(result.code).toBe(0);
+    expect(charon.command).toEqual(command);
+    expect(subtasks.map((s) => s.name)).toContain("Charon: seed-file");
+  });
+
+  test("one from before Charon rc4 is removed, and Charon restarts to write it from the new flags", async () => {
+    const legacy = { version: 1, proposer_config: {}, default_config: base.default_config };
+    const { bs, charon, files, subtasks, serviceManager } = charonSetup(legacy, [
+      "run",
+      "--builder-api",
+      "--builder-urls=https://old.example",
+    ]);
+
+    const [entry] = await bs.getBuilderSettings();
+    expect(entry.clusters[0]).toMatchObject({ legacy: true, managed: null });
+
+    const result = await bs.setBuilderSettings({ setupId: SETUP, builders: { clients: { ...builders.clients, charon: cluster } } });
+    expect(result.code).toBe(0);
+    expect(charon.command).toEqual(["run", "--builder-api", "--proposer-config-builder-urls=https://hoodi.titanrelay.xyz"]);
+    expect(files[configPath]).toBeUndefined();
+    expect(serviceManager.manageServiceState).toHaveBeenCalledWith("charon", "restarted");
+    expect(subtasks.map((s) => s.name)).toEqual(expect.arrayContaining(["Charon: old proposer config", "Charon: restarted"]));
+    expect(subtasks.every((s) => s.name.length <= 28)).toBe(true);
+    // its validator client waits for the new file
+    expect(serviceManager.manageServiceState).not.toHaveBeenCalledWith("dvt", "restarted");
+  });
 });
 
 test("a validator client behind Charon on another server signs with a pasted copy of Charon's proposer config", async () => {
@@ -396,7 +490,7 @@ test("a validator client behind Charon on another server signs with a pasted cop
       return Promise.resolve({ rc: 0, stdout: `${times.mtime}\ntrue ${new Date(times.started * 1000).toISOString()}\n`, stderr: "" });
     const read = cmd.match(/^cat "([^"]+)"/);
     if (read) return Promise.resolve({ rc: 0, stdout: files[read[1]] ?? "", stderr: "" });
-    const write = cmd.match(/echo "((?:[^"\\]|\\.)*)" > "([^"]+)"$/);
+    const write = cmd.match(/echo "((?:[^"\\]|\\.)*)" > "([^"]+)\.tmp" && /);
     if (write) {
       files[write[2]] = unescape(write[1]);
       times.mtime = 2000;
@@ -469,7 +563,10 @@ test("a Charon without a validator client on its server shows as a client, to se
   const configPath = "/opt/stereum/charon-charon/.charon/vc-config/proposer-config.json";
   const files = {
     [configPath]: JSON.stringify({
-      version: 1,
+      version: "v1.0.0",
+      lock_hash: "0xabcd",
+      revision: 0,
+      revision_hash: "0x1234",
       proposer_config: {},
       default_config: { fee_recipient: "0x1111111111111111111111111111111111111111", gas_limit: "200000000" },
     }),
@@ -477,7 +574,7 @@ test("a Charon without a validator client on its server shows as a client, to se
   serviceManager.nodeConnection.sshService.exec.mockImplementation((cmd) => {
     const read = cmd.match(/^cat "([^"]+)"/);
     if (read) return Promise.resolve({ rc: 0, stdout: files[read[1]] ?? "", stderr: "" });
-    const write = cmd.match(/echo "((?:[^"\\]|\\.)*)" > "([^"]+)"$/);
+    const write = cmd.match(/echo "((?:[^"\\]|\\.)*)" > "([^"]+)\.tmp" && /);
     if (write) files[write[2]] = write[1].replace(/\\(["$`\\])/g, "$1");
     return Promise.resolve({ rc: 0, stdout: "", stderr: "" });
   });
@@ -496,7 +593,7 @@ test("a Charon without a validator client on its server shows as a client, to se
   };
   const result = await bs.setBuilderSettings({ setupId: SETUP, builders: { clients: { charon: cluster } } });
   expect(result.code).toBe(0);
-  expect(charon.command).toEqual(["run", "--builder-api", "--builder-urls=https://hoodi.titanrelay.xyz"]);
+  expect(charon.command).toEqual(["run", "--builder-api", "--proposer-config-builder-urls=https://hoodi.titanrelay.xyz"]);
   expect(JSON.parse(files[configPath]).default_config.builder.builders).toEqual([{ url: "https://hoodi.titanrelay.xyz" }]);
   expect(serviceManager.manageServiceState).toHaveBeenCalledWith("charon", "restarted");
   expect(subtasks.map((s) => s.name)).toEqual(expect.arrayContaining(["Charon: flags", "Charon: proposer config", "Charon: restarted"]));

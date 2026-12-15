@@ -90,6 +90,19 @@ test("a service without a compatible release is always listed", () => {
   const [sepolia] = gloasReadiness([service("CharonService", "sepolia", "v1.11.0", "Obol Charon")], SEPOLIA_FORK);
 
   expect(sepolia.outdated).toEqual([{ name: "Obol Charon", service: "CharonService", version: "v1.11.0", minimum: null }]);
+  // SSV 2.x can't follow the fork, v3 from unstable.0 on can
+  const [ssv] = gloasReadiness(
+    [
+      service("SSVNetworkService", "sepolia", "v2.5.2", "SSV"),
+      service("SSVNetworkService", "sepolia", "v3.0.0-unstable.0", "SSV v3"),
+      service("SSVDKGService", "sepolia", "v3.1.1", "SSV DKG"),
+    ],
+    SEPOLIA_FORK
+  );
+  expect(ssv.outdated).toEqual([
+    { name: "SSV", service: "SSVNetworkService", version: "v2.5.2", minimum: "3.0.0-unstable.0" },
+    { name: "SSV DKG", service: "SSVDKGService", version: "v3.1.1", minimum: null },
+  ]);
 });
 
 test("on hoodi every client is checked against the first release that follows its fork", () => {
@@ -113,7 +126,10 @@ test("on hoodi every client is checked against the first release that follows it
       service("PlutoService", "hoodi", "v1.7.1", "Obol Pluto"),
       service("EthrexService", "hoodi", "v33.0.0", "Ethrex"),
       service("EthrexService", "hoodi", "v32.0.0", "Ethrex old"),
-      service("SSVNetworkService", "hoodi", "v2.5.0", "SSV"),
+      service("SSVNetworkService", "hoodi", "v2.5.2", "SSV"),
+      service("SSVNetworkService", "hoodi", "v3.0.0-unstable.0", "SSV old contract"),
+      service("SSVNetworkService", "hoodi", "v3.0.0-unstable.1", "SSV new"),
+      service("SSVDKGService", "hoodi", "v3.1.1", "SSV DKG"),
     ],
     HOODI_FORK - 86400
   );
@@ -135,6 +151,9 @@ test("on hoodi every client is checked against the first release that follows it
         { name: "Obol Charon", service: "CharonService", version: "v2.0.0-rc2", minimum: "2.0.0-rc5" },
         { name: "Obol Pluto", service: "PlutoService", version: "v1.7.1", minimum: null },
         { name: "Ethrex old", service: "EthrexService", version: "v32.0.0", minimum: "33.0.0" },
+        { name: "SSV", service: "SSVNetworkService", version: "v2.5.2", minimum: "3.0.0-unstable.1" },
+        { name: "SSV old contract", service: "SSVNetworkService", version: "v3.0.0-unstable.0", minimum: "3.0.0-unstable.1" },
+        { name: "SSV DKG", service: "SSVDKGService", version: "v3.1.1", minimum: null },
       ],
     },
   ]);

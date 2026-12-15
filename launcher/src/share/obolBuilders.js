@@ -8,8 +8,12 @@ import { builderConfiguration, builderSupport, builderUrl, ethToGwei } from "./b
 // relative to Charon's data dir: next to the cluster lock
 export const PROPOSER_CONFIG_PATH = ".charon/vc-config/proposer-config.json";
 
-// Charon's builder flags, replaced on every save
-const CHARON_OWNED = [/^--builder-(urls|min-bid|boost-factor|max-execution-payment)=/];
+// Charon's builder flags, replaced on every save; v2.0.0-rc4 renamed them, so a save also drops the old names
+const CHARON_OWNED = [
+  /^--builder-(urls|min-bid|boost-factor|max-execution-payment)=/,
+  /^--proposer-config-builder-(urls|min-bid|boost-factor|max-execution-payment)=/,
+];
+const SEED_FILE = /^--proposer-config-seed-file(=.*)?$/;
 
 const gwei = (eth) => ethToGwei(eth) ?? "0";
 const toEth = (value) => {
@@ -36,17 +40,33 @@ export function charonBuilderFlags(settings) {
     settings.boostFactor === null || settings.boostFactor === undefined || settings.boostFactor === ""
       ? null
       : String(settings.boostFactor);
-  const flags = [`--builder-urls=${urls.join(",")}`];
-  if (gwei(settings.minBid) !== "0") flags.push(`--builder-min-bid=${gwei(settings.minBid)}`);
+  const flags = [`--proposer-config-builder-urls=${urls.join(",")}`];
+  if (gwei(settings.minBid) !== "0") flags.push(`--proposer-config-builder-min-bid=${gwei(settings.minBid)}`);
   // 100 is Charon's default, and what its proposer config holds without the flag
-  if (boost !== null && boost !== "100") flags.push(`--builder-boost-factor=${boost}`);
-  if (gwei(settings.maxExecutionPayment) !== "0") flags.push(`--builder-max-execution-payment=${gwei(settings.maxExecutionPayment)}`);
+  if (boost !== null && boost !== "100") flags.push(`--proposer-config-builder-boost-factor=${boost}`);
+  if (gwei(settings.maxExecutionPayment) !== "0")
+    flags.push(`--proposer-config-builder-max-execution-payment=${gwei(settings.maxExecutionPayment)}`);
   return flags;
 }
 
 /** Charon's command with its builder flags replaced */
 export function applyCharonBuilderFlags(command, flags) {
   return [...command].filter((c) => !CHARON_OWNED.some((p) => p.test(c))).concat(flags);
+}
+
+/**
+ * Why Stereum leaves a cluster's builders alone: "signed" when the operators agreed on the proposer config with
+ * `charon alpha proposer edit` (Charon ignores the flags then), "seed-file" when Charon takes them from a seed file.
+ */
+export function clusterManagedBy(command, config) {
+  if ((command ?? []).some((c) => SEED_FILE.test(String(c)))) return "seed-file";
+  if (Number(config?.revision ?? 0) > 0) return "signed";
+  return null;
+}
+
+/** a proposer config written before Charon v2.0.0-rc4 (numeric version), which later releases can't load */
+export function isLegacyProposerConfig(config) {
+  return !!config && typeof config.version !== "string";
 }
 
 /** the builder section of the proposer config as Charon writes it for these flags, null without builders */
@@ -65,12 +85,16 @@ export function builderSection(settings) {
   };
 }
 
-/** the proposer config with Stereum's builder section; Charon never changes an existing file itself */
+/**
+ * The unsigned proposer config with Stereum's builder section. Charon only seeds the file from its flags and reloads
+ * it on changes; a changed one drops its revision hash, which Charon checks only when present.
+ */
 export function withBuilderSection(config, settings) {
   const next = JSON.parse(JSON.stringify(config));
   const section = builderSection(settings);
   if (section) next.default_config.builder = section;
   else delete next.default_config.builder;
+  if (JSON.stringify(next.default_config.builder) !== JSON.stringify(config.default_config?.builder)) delete next.revision_hash;
   return next;
 }
 

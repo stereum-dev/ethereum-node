@@ -8,6 +8,8 @@ import {
   applyCharonBuilderFlags,
   builderSection,
   withBuilderSection,
+  clusterManagedBy,
+  isLegacyProposerConfig,
   settingsFromProposerConfig,
   clusterSettingsProblems,
   dvtConfiguration,
@@ -20,9 +22,12 @@ import {
 import { GLOAS_FORKS, GLOAS_MIN_VERSIONS } from "@/share/gloasFork";
 
 const KEY = "0xb87f614580c8c94e9163afbc888815950c8430cc270cd541b8154a35728885a85563516d2d47fc63f562ac5f68a4ea8f";
-// as Charon writes it: the majority fee recipient as default, entries only for keys that differ
+// as Charon v2.0.0-rc4 and later writes it: the majority fee recipient as default, entries only for keys that differ
 const charonConfig = {
-  version: 1,
+  version: "v1.0.0",
+  lock_hash: "0xabcd",
+  revision: 0,
+  revision_hash: "0x1234",
   proposer_config: { [KEY]: { fee_recipient: "0x2222222222222222222222222222222222222222" } },
   default_config: { fee_recipient: "0x1111111111111111111111111111111111111111", gas_limit: "200000000" },
 };
@@ -35,19 +40,31 @@ const cluster = {
 
 test("the cluster settings become Charon's builder flags in gwei, without auth or relay keys", () => {
   expect(charonBuilderFlags(cluster)).toEqual([
-    "--builder-urls=https://hoodi.titanrelay.xyz,https://relay-hoodi.ultrasound.money",
-    "--builder-min-bid=10000000",
-    "--builder-boost-factor=90",
-    "--builder-max-execution-payment=50000000",
+    "--proposer-config-builder-urls=https://hoodi.titanrelay.xyz,https://relay-hoodi.ultrasound.money",
+    "--proposer-config-builder-min-bid=10000000",
+    "--proposer-config-builder-boost-factor=90",
+    "--proposer-config-builder-max-execution-payment=50000000",
   ]);
   // Charon refuses the bid flags without builders
   expect(charonBuilderFlags({ ...cluster, relays: [] })).toEqual([]);
-  const command = ["run", "--builder-api", "--builder-urls=https://old.example", "--builder-min-bid=5"];
-  expect(applyCharonBuilderFlags(command, ["--builder-urls=https://new.example"])).toEqual([
+  // the names before v2.0.0-rc4 go too, a gas limit set by hand stays
+  const command = [
     "run",
     "--builder-api",
-    "--builder-urls=https://new.example",
+    "--builder-urls=https://old.example",
+    "--proposer-config-builder-urls=https://older.example",
+    "--proposer-config-builder-min-bid=5",
+    "--proposer-config-gas-limit=60000000",
+  ];
+  expect(applyCharonBuilderFlags(command, ["--proposer-config-builder-urls=https://new.example"])).toEqual([
+    "run",
+    "--builder-api",
+    "--proposer-config-gas-limit=60000000",
+    "--proposer-config-builder-urls=https://new.example",
   ]);
+  // saving the same settings again changes nothing
+  const once = applyCharonBuilderFlags(command, charonBuilderFlags(cluster));
+  expect(applyCharonBuilderFlags(once, charonBuilderFlags(cluster))).toEqual(once);
   expect(clusterSettingsProblems({ boostFactor: 0 })).toHaveLength(1);
   expect(clusterSettingsProblems({ boostFactor: null })).toEqual([]);
 });
@@ -65,6 +82,19 @@ test("the builder section matches what Charon writes for the same flags, and rea
   expect(config.proposer_config).toEqual(charonConfig.proposer_config);
   expect(settingsFromProposerConfig(config)).toMatchObject({ minBid: "0.01", maxExecutionPayment: "0.05", boostFactor: 90 });
   expect(withBuilderSection(config, { relays: [] }).default_config.builder).toBeUndefined();
+  // a changed file loses its revision hash (Charon checks it only when present), an unchanged one keeps it
+  expect(config.revision_hash).toBeUndefined();
+  expect(withBuilderSection(charonConfig, { relays: [] })).toEqual(charonConfig);
+});
+
+test("a signed or seeded proposer config is left to the cluster, and one from before Charon rc4 is told apart", () => {
+  expect(clusterManagedBy(["run"], charonConfig)).toBeNull();
+  expect(clusterManagedBy(["run"], { ...charonConfig, revision: 2 })).toBe("signed");
+  expect(clusterManagedBy(["run", "--proposer-config-seed-file=/opt/charon/seed.json"], null)).toBe("seed-file");
+  expect(clusterManagedBy(["run"], null)).toBeNull();
+  expect(isLegacyProposerConfig({ ...charonConfig, version: 1 })).toBe(true);
+  expect(isLegacyProposerConfig(charonConfig)).toBe(false);
+  expect(isLegacyProposerConfig(null)).toBe(false);
 });
 
 test("each validator client of a cluster gets its proposer settings rendered as Obol's node setup does", () => {
@@ -125,7 +155,7 @@ test("each validator client of a cluster gets its proposer settings rendered as 
 });
 
 test("Charon's default boost needs no flag, as the file holds 100 without it", () => {
-  expect(charonBuilderFlags({ ...cluster, boostFactor: 100 })).not.toContain("--builder-boost-factor=100");
+  expect(charonBuilderFlags({ ...cluster, boostFactor: 100 })).not.toContain("--proposer-config-builder-boost-factor=100");
   expect(builderSection({ ...cluster, boostFactor: null }).builder_boost_factor).toBe("100");
 });
 
