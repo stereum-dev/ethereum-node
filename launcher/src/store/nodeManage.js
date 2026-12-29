@@ -139,6 +139,20 @@ export const useNodeManage = defineStore("nodeManage", {
           isRemoved: false,
           freeCensorship: false,
         },
+        {
+          icon: "/img/icon/one-click-icons/mevboost-icons/zeus.png",
+          name: "Zeus",
+          mainnet:
+            "https://0xa7e593c8bcd1bbda7c45b7c88c7ee0c9c90529d3816b40407046a5ed8a11b252e30a907077e9bc4d3023c4ecacf2ec03@zeusrelay.xyz",
+          hoodi:
+            "https://0x954b4a7d57af462ee2f1f46332b75fac6e293a1e806188775262bdc85cf7d70609b74a93898f95b510e812aa98b0cf7c@hoodi.zeusrelay.xyz",
+          // builder (ePBS) address after Glamsterdam (checked 2026-12-29)
+          epbs: { hoodi: "https://hoodi.zeusrelay.xyz" },
+          id: 15,
+          isSelected: false,
+          isRemoved: false,
+          freeCensorship: true,
+        },
         // testnet builders of client developers, ePBS only (checked 2026-10-20)
         {
           icon: "/img/icon/network-icons/ethereum-testnet-icon.png",
